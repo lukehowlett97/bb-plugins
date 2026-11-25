@@ -22,9 +22,9 @@ import { z } from "zod";
 const SLUG = "bb-setups";
 const PAGE = "https://drop.measureprotocol.com/i/bb-setups/";
 const RUN = "drop get bb-setups --path bbsetups.py | python3 -";
-const KINDS = ["theme", "skill", "agents", "plugin", "scene"] as const;
+const KINDS = ["theme", "skill", "agents", "plugin", "scene", "setup"] as const;
 type Kind = (typeof KINDS)[number];
-const ID_RE = /^(theme|skill|agents|plugin|scene)~[a-z0-9._-]{1,64}~[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const ID_RE = /^(theme|skill|agents|plugin|scene|setup)~[a-z0-9._-]{1,64}~[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 const TeamTheme = z.object({
@@ -64,6 +64,8 @@ function sharePrompt(kind: Kind): string {
       return `Share one of my bb skills on the team's bb setups page (${PAGE}).\n1. List the folders in ~/.bb/skills and ask me which skill to share.\n2. Show me its SKILL.md and point out anything personal (home-folder paths, client or internal names, my own repos).\n${tail("share skill <folder-name>")}`;
     case "agents":
       return `Share a section of my bb AGENTS.md on the team's bb setups page (${PAGE}).\n1. List the headings in ~/.bb/AGENTS.md and ask me which section to share.\n2. Write just that section to a temporary file, show it to me, and point out anything personal or specific to my machine.\n${tail('share agents --title "<a short title>" --file <that file> --description "<one line>"')}`;
+    case "setup":
+      return `Share my whole bb setup on the team's bb setups page (${PAGE}).\n1. Run \`${RUN} inventory --json > inventory.json\` (in a temporary folder) and show me what's in it as a checklist: themes, Ambient scenes, plugins (say which are only on my machine or have changes not on GitHub), skills, AGENTS.md sections and settings. Ask me which to include, and point out anything personal.\n2. If I pick Ambient scenes: note the scene loaded now (\`bb ambient status\`). For each one, \`bb ambient load <id>\`, read it with the ambient tool (action=get), save {"name", "source", "params", "palette"} to a JSON file and run \`${RUN} share scene --file <it> --title "<name>"\`. Load my original scene again at the end. For each AGENTS.md section I pick, write just that section to a file and run \`${RUN} share agents --title "<heading>" --file <it>\`. Note the id each prints.\n3. Edit inventory.json: remove everything I didn't pick, put the ids from step 2 in "parts", and set "description" to one line I approve.\n4. Ask me for a screenshot of my bb (a file path), then run \`${RUN} share setup --file inventory.json --shot <path>\`.\n5. Give me the link it prints. If something is refused as a possible secret, tell me which line and stop.`;
     case "scene":
       return `Share one of my Ambient scenes on the team's bb setups page (${PAGE}).\n1. Run \`bb ambient list\` and ask me which saved scene to share.\n2. Run \`bb ambient load <that scene>\`, then use the ambient tool with action=get and write the scene's name, source, params and palette to a temporary JSON file as {"name", "source", "params", "palette"}. Tell me its name, its four colours and how many sliders it has.\n${tail('share scene --file <that file> --title "<the scene name>"')}`;
     case "plugin":
@@ -75,6 +77,9 @@ function installPrompt(id: string): string {
   const kind = id.split("~")[0] as Kind;
   const get =
     kind === "agents" ? `get ${id} --append` : kind === "plugin" ? `get ${id}` : `get ${id}`;
+  if (kind === "setup") {
+    return `Take parts of the whole bb setup "${id}" from the team's bb setups page (${PAGE}).\n1. Run \`${RUN} get ${id}\` and show me what's in it as a checklist: its parts (themes, Ambient scenes, skills, AGENTS.md sections), its plugins and its settings. Mark the plugins I already have (\`bb plugin list\`) and the ones marked as only on their machine, which I can't install.\n2. Ask me what to take. Say plainly that plugins run code in my bb.\n3. Install what I pick, one at a time: themes and skills with \`${RUN} get <part id>\`; AGENTS.md sections with \`${RUN} get <part id> --append\`; Ambient scenes only if I have the Ambient plugin, by printing them with \`${RUN} get <part id>\` and then using the ambient tool (action=set with name, source, params and palette, action=look, action=save); each plugin with its install command, but ask me again before each one; settings with the bb settings lines it printed.\n4. Tell me what changed and how to undo each change.`;
+  }
   if (kind === "scene") {
     return `Install the Ambient scene "${id}" from the team's bb setups page (${PAGE}).\n1. Check the Ambient plugin is installed (\`bb plugin list\`). If it isn't, tell me it's needed and stop: I can add it from bb's plugin store.\n2. Run \`${RUN} show ${id}\` and tell me in two or three lines what the scene is, who shared it, and its colours.\n3. When I say yes, run \`${RUN} get ${id}\` to print scene.json, then use the ambient tool: action=set with its name, source, params and palette, action=look to check it reads well behind bb, then action=save with the same name.\n4. Tell me how to switch back to my previous scene (\`bb ambient load <name>\`).`;
   }
@@ -206,7 +211,7 @@ export default function plugin(bb: BbPluginApi) {
     const kind = new URL(c.req.url).searchParams.get("kind") ?? "theme";
     if (!(KINDS as readonly string[]).includes(kind)) return page("Nothing to share", "That link asked for something bb setups doesn't know.", false);
     try {
-      await startThread(bb, sharePrompt(kind as Kind), `Share ${kind === "agents" ? "an AGENTS.md section" : kind === "scene" ? "an Ambient scene" : `a ${kind}`} on bb setups`);
+      await startThread(bb, sharePrompt(kind as Kind), `Share ${kind === "agents" ? "an AGENTS.md section" : kind === "scene" ? "an Ambient scene" : kind === "setup" ? "your whole bb" : `a ${kind}`} on bb setups`);
       return page("Opened in bb", "A thread is asking which one to share. You can close this tab.", true);
     } catch (e) {
       return page("Couldn't open bb", e instanceof Error ? e.message : String(e), false);
@@ -217,7 +222,7 @@ export default function plugin(bb: BbPluginApi) {
     const id = new URL(c.req.url).searchParams.get("id") ?? "";
     if (!ID_RE.test(id)) return page("Nothing to install", "That link didn't name a bb setups entry.", false);
     try {
-      await startThread(bb, installPrompt(id), `Install ${id.split("~")[2]} from bb setups`);
+      await startThread(bb, installPrompt(id), id.startsWith("setup~") ? `Take ${id.split("~")[1]}'s bb setup` : `Install ${id.split("~")[2]} from bb setups`);
       return page("Opened in bb", "A thread is showing you what it is before installing. You can close this tab.", true);
     } catch (e) {
       return page("Couldn't open bb", e instanceof Error ? e.message : String(e), false);
