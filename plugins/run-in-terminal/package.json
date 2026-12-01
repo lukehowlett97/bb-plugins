@@ -1,0 +1,25 @@
+{
+  "name": "bb-plugin-run-in-terminal",
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "bb": ">=0.48",
+    "bbPluginSdk": ">=0.6.104"
+  },
+  "bb": {
+    "name": "Run in Terminal",
+    "description": "A Run button on shell code blocks in replies: opens the side panel's terminal (the one you used last, or a new one) and runs the commands.",
+    "branding": {
+      "icon": "SquareTerminal"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.104",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

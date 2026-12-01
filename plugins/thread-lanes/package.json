@@ -1,0 +1,28 @@
+{
+  "name": "bb-plugin-thread-lanes",
+  "version": "0.2.0",
+  "type": "module",
+  "engines": {
+    "bb": ">=0.49",
+    "bbPluginSdk": ">=0.6.104"
+  },
+  "bb": {
+    "name": "Thread Lanes",
+    "description": "A sidebar thread list grouped like the Focus Board: Pinned, Needs you, Unread, Working, Recent, Today, Earlier, Parked and Done.",
+    "branding": {
+      "icon": "Columns3"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.132",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "zod": "^4.6.5"
+  }
+}

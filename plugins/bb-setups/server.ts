@@ -11,7 +11,10 @@
 //    straight into ~/.bb/theme (CSS only, no thread), and switches with use=1.
 // 2. RPC for the Themes page: the team's themes from Drop, and installing one.
 //    Drop is read with the user's own key from ~/.measure/drop.env.
-import { spawn } from "node:child_process";
+// 3. RPC for the Backgrounds section: the Ambient scenes (built-in and saved)
+//    and switching between them. Ambient keeps its library in its own storage,
+//    so this goes through its public CLI (`bb ambient list|status|load`).
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -38,7 +41,32 @@ const TeamTheme = z.object({
 });
 export type TeamTheme = z.infer<typeof TeamTheme>;
 
+const Scene = z.object({
+  id: z.string(),
+  name: z.string(),
+  builtIn: z.boolean(),
+  palette: z.array(z.string()).nullable(),
+});
+export type Scene = z.infer<typeof Scene>;
+
 export const rpcContract = defineRpcContract({
+  scenes: {
+    input: z.null(),
+    output: z.object({
+      scenes: z.array(Scene),
+      active: z.string().nullable(),
+      enabled: z.boolean(),
+      error: z.string().nullable(),
+    }),
+  },
+  setAmbient: {
+    input: z.object({ on: z.boolean() }).strict(),
+    output: z.object({ enabled: z.boolean() }),
+  },
+  loadScene: {
+    input: z.object({ id: z.string().min(1).max(80) }).strict(),
+    output: z.object({ active: z.string().nullable() }),
+  },
   teamThemes: {
     input: z.null(),
     output: z.object({ themes: z.array(TeamTheme), error: z.string().nullable() }),
@@ -127,6 +155,71 @@ async function entries(): Promise<Row[]> {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+// ---------------------------------------------------------------------- Ambient
+// Palettes of Ambient's built-in scenes (Ambient 0.1.20). Saved scenes' palettes
+// aren't in `bb ambient list`, so each is remembered the first time it is active.
+const BUILT_IN_SCENE_PALETTES: Record<string, string[]> = {
+  tide: ["#15295a", "#1e8a94", "#ffa845", "#efe2c4"],
+  fireflies: ["#070b22", "#1f3f94", "#ffd65c", "#58b4ff"],
+  contour: ["#526181", "#3a2d8f", "#e0457b", "#ffd36b"],
+  "risograph-map": ["#e23b2e", "#2b78cf", "#ffd23f", "#f3e6c8"],
+  "poppy-hill": ["#5fa9ea", "#3f9b34", "#ff5a0a", "#ffbf1f"],
+  "plasticine-lighthouse-cove": ["#1c2c6b", "#22b3a6", "#ff6a3d", "#ffe0a6"],
+  "swirling-stars-screaming-fjord": ["#1f3c96", "#f6c84a", "#e2481f", "#0e1630"],
+  "jellyfish-tidepool": ["#06163a", "#2fc9d8", "#ff8466", "#e6f7ff"],
+  "koi-pond": ["#0e2a2e", "#3d7a70", "#f5f1e8", "#e2451c"],
+  "fuzzy-dots": ["#9ac2fb", "#f6b582", "#92cbb0", "#c3a0e1"],
+  "red-alarm": ["#140204", "#6e0610", "#d4101c", "#ff4a3a"],
+};
+const SCENE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+function ambient(args: string[]): Promise<string> {
+  const cli = process.env.BB_CLI || "bb";
+  return new Promise((ok, fail) => {
+    execFile(cli, ["ambient", ...args], { timeout: 15_000, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
+      if (err) {
+        const msg = `${stderr || stdout || err.message}`.trim();
+        fail(new Error(/unknown command|ENOENT/i.test(msg) ? "The Ambient plugin isn't installed or isn't running." : msg));
+      } else ok(stdout);
+    });
+  });
+}
+
+async function ambientStatus(): Promise<{ name: string | null; palette: string[] | null; enabled: boolean }> {
+  const out = await ambient(["status"]);
+  const name = /^Scene:\s*(.+)$/m.exec(out)?.[1]?.trim() ?? null;
+  const pal = /^Palette:\s*(.+)$/m.exec(out)?.[1]?.trim().split(/\s+/).filter((c) => HEX_RE.test(c)) ?? [];
+  const enabled = /^Controls:\s*on\b/m.test(out);
+  return { name, palette: pal.length === 4 ? pal : null, enabled };
+}
+
+async function ambientScenes(bb: BbPluginApi): Promise<{ scenes: Scene[]; active: string | null; enabled: boolean }> {
+  const [listing, status] = await Promise.all([ambient(["list"]), ambientStatus()]);
+  const rows = listing
+    .split("\n")
+    .map((l) => /^(\S+)\s{2}(.+?)(\s{2}\(built-in\))?\s*$/.exec(l))
+    .filter((m): m is RegExpExecArray => !!m && SCENE_ID_RE.test(m[1]))
+    .map((m) => ({ id: m[1], name: m[2], builtIn: !!m[3] }));
+  // status names the active scene, not its id. Prefer a saved scene over a
+  // built-in with the same name, since saving copies a built-in under its name.
+  const activeRow =
+    rows.find((r) => !r.builtIn && r.name === status.name) ?? rows.find((r) => r.name === status.name) ?? null;
+  if (activeRow && !activeRow.builtIn && status.palette) {
+    await bb.storage.kv.set(`scene-palette:${activeRow.id}`, status.palette).catch(() => undefined);
+  }
+  const scenes = await Promise.all(
+    rows.map(async (r) => {
+      let palette: string[] | null = null;
+      if (r.id === activeRow?.id && status.palette) palette = status.palette;
+      else if (r.builtIn) palette = BUILT_IN_SCENE_PALETTES[r.id] ?? null;
+      else palette = (await bb.storage.kv.get<string[]>(`scene-palette:${r.id}`).catch(() => null)) ?? null;
+      return { ...r, palette };
+    }),
+  );
+  return { scenes, active: activeRow?.id ?? null, enabled: status.enabled };
+}
 
 // ---------------------------------------------------------------------- threads
 let lastSpawn = 0;
@@ -273,6 +366,25 @@ export default function plugin(bb: BbPluginApi) {
       } catch (e) {
         return { themes: [], error: e instanceof Error ? e.message : String(e) };
       }
+    },
+
+    async scenes() {
+      try {
+        return { ...(await ambientScenes(bb)), error: null };
+      } catch (e) {
+        return { scenes: [], active: null, enabled: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    },
+
+    async setAmbient({ on }) {
+      await ambient([on ? "on" : "off"]);
+      return { enabled: (await ambientStatus()).enabled };
+    },
+
+    async loadScene({ id }) {
+      if (!SCENE_ID_RE.test(id)) throw new Error("That isn't an Ambient scene id.");
+      await ambient(["load", id]);
+      return { active: (await ambientScenes(bb)).active };
     },
 
     async installTheme({ id }) {

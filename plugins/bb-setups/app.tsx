@@ -2,13 +2,14 @@
 //
 // Yours: every theme bb knows (built-in, your custom ones, plugin themes), each
 // drawn as a light and a dark swatch from its own colours. Click one to switch.
+// Backgrounds: your Ambient scenes (saved, then built-in). Click one to switch.
 // The team's: themes shared on the bb setups Drop page, with Install and use.
 // Swatches: custom and team themes from their theme.css (--canvas, --ink,
 // --primary); built-ins from their code theme's editor colours.
 import { useCallback, useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { definePluginApp, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
-import type { rpcContract, TeamTheme } from "./server";
+import type { rpcContract, Scene, TeamTheme } from "./server";
 
 const PAGE = "https://drop.measureprotocol.com/i/bb-setups/";
 const BUILT_IN = ["default", "nord", "dracula", "solarized", "gruvbox", "catppuccin"];
@@ -145,6 +146,44 @@ function Card(props: {
   );
 }
 
+// An Ambient scene: its four palette colours as bands, or a plain block when the
+// palette isn't known yet (a saved scene that hasn't been active since install).
+function SceneCard(props: { scene: Scene; active: boolean; busy: boolean; onClick: () => void }) {
+  const [hover, setHover] = useState(false);
+  const { scene } = props;
+  const colors = scene.palette ?? ["var(--muted)", "var(--muted)", "var(--muted)", "var(--muted)"];
+  return (
+    <div
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        border: `1px solid ${props.active ? "var(--primary)" : hover ? "var(--input, var(--border))" : "var(--border)"}`,
+        boxShadow: props.active ? "0 0 0 1px var(--primary)" : undefined,
+        borderRadius: 10,
+        overflow: "hidden",
+        background: "var(--card, var(--background))",
+      }}
+    >
+      <button
+        type="button"
+        onClick={props.onClick}
+        aria-pressed={props.active}
+        title={scene.palette ? scene.palette.join("  ") : "Colours show once you've used it"}
+        style={{ display: "flex", width: "100%", height: 52, padding: 0, border: 0, cursor: "pointer", background: "none" }}
+      >
+        <span style={{ flex: 3, background: colors[0] }} />
+        <span style={{ flex: 2, background: colors[1] }} />
+        <span style={{ flex: 1, background: colors[2] }} />
+        <span style={{ flex: 1, background: colors[3] }} />
+      </button>
+      <div style={{ padding: "8px 10px" }}>
+        <div style={{ fontWeight: 500, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{scene.name}</div>
+        <div style={muted}>{props.active ? "in use" : props.busy ? "switching…" : scene.builtIn ? "built-in" : "saved"}</div>
+      </div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ page
 function ThemesPage() {
   const sdk = useSdk();
@@ -155,6 +194,10 @@ function ThemesPage() {
   const [teamError, setTeamError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [scenes, setScenes] = useState<Scene[] | null>(null);
+  const [activeScene, setActiveScene] = useState<string | null>(null);
+  const [scenesError, setScenesError] = useState<string | null>(null);
+  const [ambientOn, setAmbientOn] = useState<boolean | null>(null);
 
   const loadMine = useCallback(async () => {
     const cat = await sdk.theme.catalog();
@@ -182,10 +225,47 @@ function ThemesPage() {
     setTeamError(r.error);
   }, [rpc]);
 
+  const loadScenes = useCallback(async () => {
+    const r = await rpc.call("scenes");
+    setScenes(r.scenes);
+    setActiveScene(r.active);
+    setAmbientOn(r.error ? null : r.enabled);
+    setScenesError(r.error);
+  }, [rpc]);
+
+  const toggleAmbient = async () => {
+    if (ambientOn === null) return;
+    setBusy("ambient");
+    setMessage(null);
+    try {
+      const r = await rpc.call("setAmbient", { on: !ambientOn });
+      setAmbientOn(r.enabled);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   useEffect(() => {
     void loadMine().catch((e: unknown) => setMessage(String(e)));
     void loadTeam().catch((e: unknown) => setTeamError(String(e)));
-  }, [loadMine, loadTeam]);
+    void loadScenes().catch((e: unknown) => setScenesError(String(e)));
+  }, [loadMine, loadTeam, loadScenes]);
+
+  const switchScene = async (id: string) => {
+    setBusy(`scene:${id}`);
+    setMessage(null);
+    try {
+      const r = await rpc.call("loadScene", { id });
+      setActiveScene(r.active);
+      await loadScenes();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const use = async (id: string) => {
     setBusy(id);
@@ -279,6 +359,45 @@ function ThemesPage() {
             </section>
           ) : null,
         )}
+
+        <section>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 10 }}>
+            <div>
+              <h2 style={{ ...h2, margin: 0 }}>Backgrounds</h2>
+              <p style={{ ...muted, margin: "2px 0 0" }}>
+                Ambient scenes painted behind bb. Click one to switch; your theme stays as it is.
+              </p>
+            </div>
+            {ambientOn !== null && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={ambientOn}
+                disabled={busy === "ambient"}
+                onClick={() => void toggleAmbient()}
+                title={ambientOn ? "Turn the animated background off (bb runs lighter)" : "Turn the animated background on"}
+                style={ambientOn ? btnPrimary : btn}
+              >
+                {busy === "ambient" ? "…" : ambientOn ? "Background on" : "Background off"}
+              </button>
+            )}
+          </div>
+          {scenesError && <p style={muted}>{scenesError}</p>}
+          {scenes === null && !scenesError && <p style={muted}>Reading your Ambient scenes…</p>}
+          {scenes && scenes.length > 0 && (
+            <div style={grid}>
+              {[...scenes.filter((s) => !s.builtIn), ...scenes.filter((s) => s.builtIn)].map((s) => (
+                <SceneCard
+                  key={s.id}
+                  scene={s}
+                  active={s.id === activeScene}
+                  busy={busy === `scene:${s.id}`}
+                  onClick={() => void switchScene(s.id)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
 
         <section>
           <h2 style={h2}>From the team</h2>

@@ -9,6 +9,9 @@
     { "name": "usage-rail", "source": "./plugins/usage-rail" },
     { "name": "workstreams-home", "source": "./plugins/workstreams-home" },
     { "name": "voice-keys", "source": "./plugins/voice-keys" },
-    { "name": "bb-setups", "source": "./plugins/bb-setups" }
+    { "name": "run-in-terminal", "source": "./plugins/run-in-terminal" },
+    { "name": "bb-setups", "source": "./plugins/bb-setups" },
+    { "name": "thread-lanes", "source": "./plugins/thread-lanes" },
+    { "name": "shortcuts-rail", "source": "./plugins/shortcuts-rail" }
   ]
 }
