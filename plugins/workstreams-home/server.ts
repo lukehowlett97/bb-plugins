@@ -14,6 +14,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { createPodReader, podsRpc } from "./pod-inbox.ts";
+import { createDailyDrop, dailyDropRpc } from "./daily-drop.ts";
 
 const Workstream = z.object({
   group: z.string(),
@@ -29,6 +31,8 @@ const Workstream = z.object({
 export type Workstream = z.infer<typeof Workstream>;
 
 export const rpcContract = defineRpcContract({
+  dailyDrop: dailyDropRpc,
+  pods: podsRpc,
   list: {
     input: z.null(),
     output: z.object({
@@ -80,14 +84,21 @@ export function firstClause(s: string | null): string | null {
   return t || null;
 }
 
-export function parseNote(text: string, path: string): Parsed | null {
+// Keep the Waiting filter consistent while a changed note has no summary.
+// For example, the first clause of "me: review the change" is just "me".
+export function blockerText(text: string | null): string | null {
+  const value = text?.trim();
+  return !value || /^(?:none|null|n\/a|nothing|me|luke|[-–—]+)[.!]?$/i.test(value) ? null : value;
+}
+
+export function parseNote(text: string, path: string, hidden?: ReadonlySet<string>): Parsed | null {
   const src = text.replace(/\r\n/g, "\n");
   const fm = /^---\n([\s\S]*?)\n---/.exec(src);
   if (!fm) return null;
   const g = /^group:\s*(?:"([^"]+)"|'([^']+)'|(.+?))\s*$/m.exec(fm[1]);
   if (!g) return null;
   const group = (g[1] ?? g[2] ?? g[3] ?? "").trim();
-  if (!group) return null;
+  if (!group || hidden?.has(group.toLowerCase())) return null;
   const body = src.slice(fm[0].length);
   // The Now block runs from its heading to the next ## heading (or the end).
   const start = /^## Now[ \t]*$/m.exec(body);
@@ -168,8 +179,14 @@ ${JSON.stringify(input, null, 1)}`;
 }
 
 export default async function plugin(bb: BbPluginApi) {
+  const controller = new AbortController();
+  const readPods = createPodReader(controller.signal);
+  const dailyDrop = createDailyDrop(bb.sdk, controller.signal);
+  bb.onDispose(() => controller.abort());
   const settings = bb.settings.define({
+    dailyDropSlug: { type: "string", label: "Private Daily Drop slug (blank hides the button)", default: "" },
     notesDir: { type: "string", label: "Workstream notes folder", default: DEFAULT_DIR },
+    hiddenGroups: { type: "string", label: "Hide groups on home (comma-separated names)", default: "" },
   });
 
   let running: Promise<void> | null = null;
@@ -187,8 +204,14 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   bb.rpc.register(rpcContract, {
+    async dailyDrop() {
+      const { dailyDropSlug } = await settings.get();
+      return dailyDrop(String(dailyDropSlug ?? "").trim());
+    },
+    pods: ({ refresh }) => readPods(refresh),
     async list() {
-      const { notesDir } = await settings.get();
+      const { notesDir, hiddenGroups } = await settings.get();
+      const hidden = new Set(String(hiddenGroups ?? "").toLowerCase().split(",").map(name => name.trim()));
       const dir = expandHome(String(notesDir || DEFAULT_DIR));
       let names: string[];
       try {
@@ -202,7 +225,7 @@ export default async function plugin(bb: BbPluginApi) {
           const path = join(dir, name);
           try {
             const [text, info] = await Promise.all([readFile(path, "utf8"), stat(path)]);
-            const p = parseNote(text, path);
+            const p = parseNote(text, path, hidden);
             if (p) found.push({ ...p, mtime: info.mtimeMs });
           } catch (err) {
             bb.log.warn(`skipped ${path}: ${String(err)}`);
@@ -225,7 +248,7 @@ export default async function plugin(bb: BbPluginApi) {
             path: p.path,
             updated: p.updated,
             status: cached ? cached.status : firstClause(p.status),
-            blocker: cached ? (cached.blocker && /^none$/i.test(cached.blocker.trim()) ? null : cached.blocker) : firstClause(p.waiting),
+            blocker: blockerText(cached ? cached.blocker : firstClause(p.waiting)),
             next: cached ? cached.next : firstClause(p.next),
             full,
             summarised: Boolean(cached),

@@ -100,7 +100,7 @@
     {
       "id": "workstreams-home",
       "displayName": "Workstreams Home",
-      "description": "A Workstreams section on bb's home page: one card per workstream with its current status, from the Now block in each project note. Click a card to start a thread that picks it up.",
+      "description": "Resume recent chats, check ticket updates and pin workstreams on bb’s home page. The optional Daily Drop button opens today’s briefing or runs /new-day.",
       "tags": [
         "home",
         "workstreams"

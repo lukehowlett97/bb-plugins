@@ -1,14 +1,18 @@
 {
   "name": "bb-plugin-workstreams-home",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
+  "scripts": {
+    "test": "node --test *.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
   "engines": {
-    "bb": ">=0.48",
-    "bbPluginSdk": ">=0.6.104"
+    "bb": ">=0.52",
+    "bbPluginSdk": ">=0.6.255"
   },
   "bb": {
     "name": "Workstreams Home",
-    "description": "A Workstreams section on bb's home page: one card per workstream with its current status, from the Now block in each project note. Click a card to start a thread that picks it up.",
+    "description": "Resume recent chats, check ticket updates and pin workstreams on bb’s home page. The optional Daily Drop button opens today’s briefing or runs /new-day.",
     "branding": {
       "icon": "LayoutGrid"
     },
@@ -19,7 +23,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.104",
+    "@get-bb/plugin-sdk": "0.6.255",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

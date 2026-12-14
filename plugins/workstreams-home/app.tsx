@@ -1,14 +1,13 @@
-// bb-plugin-workstreams-home — the Workstreams section on bb's home page.
-//
-// One card per workstream note (frontmatter `group:`), most recently updated
-// first, showing the Now block's Status and Waiting on. Clicking a card puts a
-// "pick up this workstream" prompt in the new-thread composer; nothing is sent
-// until you press Enter.
 import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
-import { definePluginApp, useComposer, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
+import { Chats } from "./chats";
+import { Pods } from "./pods";
+import { byPriority } from "./home";
+import "./app.css";
+import {
+  definePluginApp, experimental_Icon as Icon, experimental_usePluginId, UrlLink,
+  useBbNavigate, useComposer, useRealtime, useRpc, useSettings,
+} from "@get-bb/plugin-sdk/app";
 import type { rpcContract, Workstream } from "./server";
-
 
 type Result = { dir: string; workstreams: Workstream[]; pending: boolean; error: string | null };
 
@@ -55,122 +54,136 @@ function prompt(ws: Workstream): string {
   return `Pick up the "${ws.group}" workstream. Read the Now block in ${ws.path} first, then carry on from its Next line.`;
 }
 
-// Three columns, two rows visible (six cards); the rest scroll inside the box.
-// The box's height is fixed, loaded or not, so the composer above never moves.
-const CARD_HEIGHT = 168;
-const GAP = 10;
-const BOX_HEIGHT = CARD_HEIGHT * 2 + GAP;
-
-const box: CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  gridAutoRows: CARD_HEIGHT,
-  gap: GAP,
-  height: BOX_HEIGHT,
-  overflowY: "auto",
-  overscrollBehaviorY: "contain",
-  scrollSnapType: "y proximity",
-  scrollbarWidth: "thin",
-  paddingRight: 2,
-};
-
-const card: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 10,
-  scrollSnapAlign: "start",
-  textAlign: "left",
-  padding: "14px 14px 12px",
-  borderRadius: "var(--radius, 8px)",
-  border: "1px solid var(--border)",
-  background: "var(--card, transparent)",
-  color: "var(--card-foreground, inherit)",
-  font: "inherit",
-  cursor: "pointer",
-  minWidth: 0,
-};
-
-const muted: CSSProperties = { color: "var(--muted-foreground)" };
-
-const LINES: { key: "status" | "blocker" | "next"; label: string; dot: string }[] = [
-  { key: "status", label: "Status", dot: "var(--muted-foreground)" },
-  { key: "blocker", label: "Blocker", dot: "#e5a13a" },
-  { key: "next", label: "Next", dot: "var(--primary, #22c55e)" },
-];
-
-function Line({ label, dot, text }: { label: string; dot: string; text: string | null }) {
-  return (
-    <li style={{ display: "grid", gridTemplateColumns: "8px 54px 1fr", alignItems: "baseline", gap: 6, minWidth: 0 }}>
-      <span style={{ width: 6, height: 6, borderRadius: 3, background: text ? dot : "var(--border)", transform: "translateY(-1px)" }} />
-      <span style={{ ...muted, fontSize: 11, textTransform: "uppercase", letterSpacing: ".04em" }}>{label}</span>
-      <span
-        style={{
-          fontSize: 13,
-          lineHeight: 1.35,
-          display: "-webkit-box",
-          WebkitLineClamp: 2,
-          WebkitBoxOrient: "vertical",
-          overflow: "hidden",
-          ...(text ? {} : muted),
-        }}
-      >
-        {text ?? "—"}
-      </span>
-    </li>
-  );
+function usePins() {
+  const key = experimental_usePluginId() + ":pins";
+  const [pins, setPins] = useState<string[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+      if (Array.isArray(saved)) return saved.filter(p => typeof p === "string");
+    } catch { /* Storage may be disabled. */ }
+    return [];
+  });
+  function toggle(group: string) {
+    const next = pins.includes(group) ? pins.filter(p => p !== group) : [...pins, group];
+    setPins(next);
+    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* Keep in memory. */ }
+  }
+  return { pins, toggle };
 }
 
-function Card({ ws }: { ws: Workstream }) {
+function Card({ ws, pinned, onPin }: { ws: Workstream; pinned: boolean; onPin: () => void }) {
   const composer = useComposer();
-  const [hover, setHover] = useState(false);
-  const when = shortDate(ws.updated);
+  const action = (pinned ? "Unpin " : "Pin ") + ws.group;
   return (
-    <button
-      type="button"
-      title={ws.full || undefined}
-      style={{ ...card, background: hover ? "var(--accent, var(--muted))" : card.background }}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onClick={() => {
-        composer.insert(prompt(ws), { at: "end", block: true });
-        composer.focus();
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 }}>
-        <strong style={{ fontSize: 14.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
-          {ws.group}
-        </strong>
-        {when ? <span style={{ ...muted, fontSize: 11.5, flexShrink: 0 }}>{when}</span> : null}
-      </div>
-      <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-        {LINES.map((l) => (
-          <Line key={l.key} label={l.label} dot={l.dot} text={ws[l.key]} />
-        ))}
-      </ul>
-    </button>
+    <article className="wh-card">
+      <button type="button" className="wh-resume" title={[ws.full, "Add to your draft"].filter(Boolean).join("\n\n")}
+        onClick={() => {
+          composer.insert(prompt(ws), { at: "end", block: true });
+          composer.focus();
+        }}>
+        <span className="wh-card-head">
+          <strong className="wh-title">{ws.group}</strong>
+          <time dateTime={ws.updated ?? undefined}>{shortDate(ws.updated)}</time>
+        </span>
+        {ws.status && <span className="wh-status">{ws.status}</span>}
+        {ws.next && <span className="wh-next">
+          <Icon name="ArrowRight" aria-label="Next" />{ws.next}
+        </span>}
+        {ws.blocker && <span className="wh-blocker">
+          <Icon name="Clock" aria-label="Waiting on" />{ws.blocker}
+        </span>}
+        {!ws.status && !ws.next && !ws.blocker && <span className="wh-status">Open workstream in composer</span>}
+      </button>
+      <button type="button" className="wh-icon wh-pin" aria-label={action} title={action} aria-pressed={pinned} onClick={onPin}>
+        <Icon name="Pin" />
+      </button>
+    </article>
   );
 }
 
-function Notice({ children }: { children: ReactNode }) {
-  return <p style={{ ...muted, fontSize: 13, height: BOX_HEIGHT, margin: 0 }}>{children}</p>;
+function DailyDrop() {
+  const { values } = useSettings();
+  const rpc = useRpc<typeof rpcContract>();
+  const navigate = useBbNavigate();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; url?: string }>();
+  if (!String(values?.dailyDropSlug ?? "").trim()) return null;
+
+  async function open() {
+    setNotice(undefined);
+    setBusy(true);
+    try {
+      const target = await rpc.call("dailyDrop");
+      if (target.kind === "chat") navigate.toThread(target.threadId);
+      else if (target.kind === "unverified") setNotice({ text: "Couldn’t verify today’s date.", url: target.url });
+      else if (!navigate.openUrl(target.url)) setNotice({ text: "Today’s briefing is ready.", url: target.url });
+    } catch {
+      setNotice({ text: "Couldn’t open Daily Drop. Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className="wh-daily" title="Open today’s briefing or run /new-day"
+        onClick={open} disabled={busy} aria-busy={busy}>
+        <Icon name={busy ? "RotateCcw" : "Calendar"} aria-hidden />
+        {busy ? "Checking…" : "Daily Drop"}
+      </button>
+      {notice && <span className="wh-daily-note" role="status">
+        {notice.text} {notice.url && <UrlLink href={notice.url}>Open page ↗</UrlLink>}
+        <button type="button" aria-label="Dismiss" className="wh-icon" onClick={() => setNotice(undefined)}><Icon name="X" /></button>
+      </span>}
+    </>
+  );
 }
 
-function WorkstreamsSection() {
+function Workstreams() {
   const { data, failed } = useWorkstreams();
-  if (failed) return <Notice>Couldn't load workstreams: {failed}</Notice>;
-  if (!data) return <Notice>Loading workstreams…</Notice>;
-  if (data.error) return <Notice>{data.error}</Notice>;
-  if (data.workstreams.length === 0)
-    return (
-      <Notice>
-        No workstream notes in {data.dir}. A note counts when its frontmatter has <code>group: "Name"</code>.
-      </Notice>
-    );
+  const [all, setAll] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const { pins, toggle } = usePins();
+  const streams = data?.workstreams ?? [];
+  const sorted = byPriority(streams, pins, waiting);
+  const limit = Math.max(4, sorted.filter(ws => pins.includes(ws.group)).length);
+  const notice = failed ?? (!data ? "Loading workstreams…" : data.error ??
+    (!streams.length ? "No visible workstreams in " + data.dir : waiting && !sorted.length ? "No workstreams are waiting." : null));
+
   return (
-    <div style={box}>
-      {data.workstreams.map((ws) => (
-        <Card key={ws.path} ws={ws} />
-      ))}
+    <section aria-label="Workstreams">
+      <div className="wh-head wh-stream-head">
+        <h3>Workstreams</h3>
+        <div className="wh-filters">
+          {streams.length > 0 && (
+            <button type="button" className="wh-toggle" aria-pressed={waiting} onClick={() => setWaiting(!waiting)}>
+              Waiting <span>{streams.filter(ws => ws.blocker).length}</span>
+            </button>
+          )}
+          {sorted.length > limit && (
+            <button type="button" className="wh-all" aria-expanded={all} onClick={() => setAll(!all)}>
+              {all ? "Show less" : "Show all " + sorted.length}<Icon name={all ? "ChevronUp" : "ChevronDown"} />
+            </button>
+          )}
+        </div>
+      </div>
+      {notice ? <p className="wh-empty" role="status">{notice}</p> : (
+        <div className="wh-grid">
+          {sorted.slice(0, all ? undefined : limit).map(ws =>
+            <Card key={ws.path} ws={ws} pinned={pins.includes(ws.group)} onPin={() => toggle(ws.group)} />
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Home() {
+  return (
+    <div className="ws-home">
+      <DailyDrop />
+      <div className="wh-top"><Chats /><Pods /></div>
+      <Workstreams />
     </div>
   );
 }
@@ -178,7 +191,7 @@ function WorkstreamsSection() {
 export default definePluginApp((app) => {
   app.slots.homepageSection({
     id: "workstreams",
-    title: "Workstreams",
-    component: WorkstreamsSection,
+    title: "Jump back in",
+    component: Home,
   });
 });
