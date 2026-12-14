@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Chats } from "./chats";
 import { Pods } from "./pods";
+import { NewThreadRail } from "./new-thread-rail";
 import { byPriority } from "./home";
 import "./app.css";
 import {
@@ -189,6 +190,7 @@ function Home() {
 }
 
 export default definePluginApp((app) => {
+  app.slots.experimental_appOverlay({ id: "new-thread-rail", component: NewThreadRail });
   app.slots.homepageSection({
     id: "workstreams",
     title: "Jump back in",

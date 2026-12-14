@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-workstreams-home",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "test": "node --test *.test.ts",
@@ -12,7 +12,7 @@
   },
   "bb": {
     "name": "Workstreams Home",
-    "description": "Resume recent chats, check ticket updates and pin workstreams on bb’s home page. The optional Daily Drop button opens today’s briefing or runs /new-day.",
+    "description": "Open New thread from the rail, search recent chats, check ticket updates and pin workstreams. Daily Drop opens today’s briefing or runs /new-day.",
     "branding": {
       "icon": "LayoutGrid"
     },
@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@get-bb/plugin-sdk": "0.6.255",
+    "@radix-ui/react-tooltip": "^1.4.2",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

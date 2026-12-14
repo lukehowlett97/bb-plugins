@@ -1,3 +1,35 @@
+.wh-rail-slot { display: flex; flex: none; }
+.wh-rail-new {
+  display: grid;
+  place-items: center;
+  width: var(--bb-sidebar-control-size, 28px);
+  aspect-ratio: 1;
+  padding: 0;
+  cursor: pointer;
+  border-radius: var(--radius-md, 8px);
+  color: color-mix(in srgb, var(--primary) 80%, var(--sidebar-foreground));
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, transparent);
+}
+.wh-rail-new svg { width: var(--bb-sidebar-control-icon-size, 16px); }
+.wh-rail-new:hover { background: color-mix(in srgb, var(--primary) 23%, transparent); }
+.wh-rail-new:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.wh-rail-tip {
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  font-weight: 500;
+}
+.wh-rail-tip kbd { font: inherit; color: var(--muted-foreground); }
+
 .ws-home {
   position: relative;
   container: workstreams / inline-size;

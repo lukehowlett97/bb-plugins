@@ -1,6 +1,8 @@
 # Workstreams Home
 
-Open New thread to find **Jump back in** below the composer.
+Select the compose icon just below **Home** on bb’s built-in Rail to open **New thread** with the composer focused. It stays visible when the sidebar collapses. Hover for the keyboard shortcut. Command-click (Ctrl-click on Windows or Linux) opens the composer in a split when available. Any draft on the homepage is preserved.
+
+**Jump back in** appears below the composer.
 
 - **Recent chats** shows the last 20 conversations by activity. Scroll to see more, or search all visible, unarchived titles. When Focus Board is installed, search also finds idle Done and Parked chats omitted from the recent list. **Needs you** includes pending questions, approvals and failed sends. **Unread** follows the Thread Lanes sidebar. Select either filter again to clear it.
 - **Support pods** links to Predict, Outcomes, Tools and the Ops notebook. Select **Latest** to see up to four open tickets and when each was updated. Engineering opens its pods overview. The server runs each configured Team Kit CLI from `~/.local/bin` with `inbox --open --tickets --limit 4 --json` using the CLI's own credentials. The plugin caches ticket metadata in memory for five minutes. Refresh bypasses the cache. Missing credentials or a failed request leave the web link available.
