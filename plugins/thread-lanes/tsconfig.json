@@ -22,7 +22,7 @@
     "allowImportingTsExtensions": true
   },
   "include": [
-    "server.ts", "lanes.ts", "board-marks.ts", "lanes.test.ts",
+    "server.ts", "lanes.ts", "board-marks.ts", "*.test.ts",
     "app.tsx"
   ]
 }

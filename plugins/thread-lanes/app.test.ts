@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { after, test, type TestContext } from "node:test";
+import type { PluginSidebarThread, PluginThreadListProps } from "@get-bb/plugin-sdk/app";
+import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { fireEvent, waitFor, within } from "@testing-library/react";
+import { JSDOM } from "jsdom";
+import { focusBoardContract } from "./board-marks.ts";
+import type { BoardGroups } from "./workstreams.ts";
+
+const { window } = new JSDOM("", { url: "https://bb.test/" });
+Object.assign(globalThis, { window, document: window.document, localStorage: window.localStorage });
+after(() => window.close());
+
+const app = await loadPluginApp(() => import("./app.tsx"));
+
+function sidebar(t: TestContext, options: {
+  parked?: boolean;
+  missingBoard?: boolean;
+  groups?: () => BoardGroups;
+  onSave?: (id: string) => Promise<void>;
+} = {}) {
+  localStorage.clear();
+  const threads = ["First", "Second", "Working"].map((id) => ({
+    id, displayTitle: id, href: "/threads/" + id, updatedAt: Date.now(),
+    indicator: "none", status: id === "Working" ? "active" : "idle",
+  } as PluginSidebarThread));
+  const navigate = t.mock.fn();
+  const slot = renderSlot<PluginThreadListProps, typeof focusBoardContract>(app.threadLists[0], {
+    activeThreadId: "First", activeProjectId: null, isCompactViewport: false,
+    onNavigate: navigate, experimental_scrollElement: document.body,
+  }, {
+    sidebarThreads: { threads },
+    experimental_rpcContract: focusBoardContract,
+    rpc: options.missingBoard ? undefined : {
+      groups_list: options.groups ?? (() => ({ groups: {}, memberships: {} })),
+      done_list: () => ({ doneIds: [] }),
+      park_list: () => ({ parkedIds: options.parked ? ["Second"] : [] }),
+      done_set: async ({ threadId, done }) => {
+        await options.onSave?.(threadId);
+        return { done };
+      },
+      park_set: ({ parked }) => ({ parked }),
+    },
+  });
+  t.after(() => slot.lifecycle.unmount());
+  const lane = (name: string) => within(slot.getByRole("region", { name }));
+  const box = (id: string) => slot.findByRole("checkbox", { name: new RegExp(id + "$") });
+  const writes = () => slot.inspection.rpcCalls.filter(({ method }) => method.endsWith("_set"));
+  return { slot, navigate, lane, box, writes };
+}
+
+test("check without navigating, keep Done collapsed and undo", async (t) => {
+  const { slot, navigate, lane, box, writes } = sidebar(t);
+  const input = await box("Second");
+  assert.equal(input.closest("a"), null);
+  fireEvent.click(input);
+  const undo = await slot.findByRole("button", { name: "Undo" });
+  assert.equal(lane("Done").getByRole("button").getAttribute("aria-expanded"), "false");
+  assert.equal(lane("Recent").queryByText("Second"), null);
+  assert.equal(slot.getByRole("link", { name: "First" }).getAttribute("aria-current"), "page");
+  fireEvent.click(undo);
+  await waitFor(() => assert.equal(lane("Recent").getByRole("checkbox", { name: /Second/ }).matches(":checked"), false));
+  assert.equal(navigate.mock.callCount(), 0);
+  assert.deepEqual(writes(), [true, false].map((done) => ({ method: "done_set", input: { threadId: "Second", done } })));
+});
+
+test("the selected thread stays visible, and unchecking clears the mark", async (t) => {
+  const { slot, lane, box, writes } = sidebar(t);
+  fireEvent.click(await box("First"));
+  await slot.findByText(/Marked done/);
+  fireEvent.click(lane("Done").getByRole("checkbox", { checked: true }));
+  await slot.findByText(/Done cleared/);
+  assert.ok(lane("Recent").getByRole("checkbox", { name: /First/, checked: false }));
+  assert.deepEqual(writes()[1], { method: "done_set", input: { threadId: "First", done: false } });
+});
+
+test("keyboard focus follows a move into a collapsed lane and back via Undo", async (t) => {
+  const { slot, box } = sidebar(t);
+  const input = await box("Second");
+  input.focus();
+  fireEvent.click(input);
+  const undo = await slot.findByRole("button", { name: "Undo" });
+  await waitFor(() => assert.ok(undo.matches(":focus")));
+  fireEvent.click(undo);
+  const restored = await box("Second");
+  await waitFor(() => assert.ok(restored.matches(":focus:enabled")));
+});
+
+test("the context menu shares Done state and Undo restores a park", async (t) => {
+  const { slot, lane, box, writes } = sidebar(t, { parked: true });
+  await box("Second");
+  fireEvent.contextMenu(lane("Parked").getByRole("link"));
+  fireEvent.click(slot.getByRole("menuitem", { name: "Mark done" }));
+  const undo = await slot.findByRole("button", { name: "Undo" });
+  assert.equal(slot.queryByRole("region", { name: "Parked" }), null);
+  fireEvent.click(undo);
+  await slot.findByRole("region", { name: "Parked" });
+  assert.ok(lane("Parked").getByRole("checkbox", { checked: false }));
+  assert.deepEqual(writes()[1], { method: "park_set", input: { threadId: "Second", parked: true } });
+});
+
+test("a failed write rolls back just that row while another stays checked and working", async (t) => {
+  let fail!: (error: Error) => void;
+  const save = new Promise<void>((_, reject) => { fail = reject; });
+  const { slot, lane, box } = sidebar(t, { onSave: (id) => id === "First" ? save : Promise.resolve() });
+  fireEvent.click(await box("First"));
+  await waitFor(() => assert.ok(lane("Done").getByRole("checkbox", { checked: true }).matches(":disabled")));
+  fireEvent.click(await box("Working"));
+  await slot.findByText(/Marked done · Working/);
+  fail(new Error("Write failed"));
+  await waitFor(() => assert.equal(slot.inspection.experimental_errorToasts.length, 1));
+  assert.ok(lane("Working").getByRole("checkbox", { checked: true }));
+  assert.ok(lane("Recent").getByRole("checkbox", { name: /First/, checked: false }));
+});
+
+test("threads still open when the Focus Board is unavailable", async (t) => {
+  const { slot, navigate } = sidebar(t, { missingBoard: true });
+  await waitFor(() => assert.equal(slot.inspection.rpcCalls.length, 3));
+  assert.equal(slot.queryByRole("checkbox"), null);
+  const link = slot.getByRole("link", { name: "Second" });
+  link.addEventListener("click", (event) => event.preventDefault());
+  fireEvent.click(link);
+  assert.equal(navigate.mock.callCount(), 1);
+});
+
+function groups() {
+  return {
+    groups: { a: { name: "Paper" }, b: { name: "Ink" } },
+    memberships: { First: "a", Working: "a", Second: "b" },
+  };
+}
+
+test("each state folds its own workstream, including the current selection", async (t) => {
+  const { slot, lane, writes } = sidebar(t, { groups });
+  const working = await lane("Working").findByRole("button", { name: "Paper" });
+  const recent = lane("Recent").getByRole("button", { name: "Paper" });
+  fireEvent.click(working);
+  assert.equal(working.getAttribute("aria-expanded"), "false");
+  assert.equal(recent.getAttribute("aria-expanded"), "true");
+  assert.equal(slot.queryByRole("link", { name: "Working" }), null);
+  fireEvent.click(recent);
+  assert.equal(slot.queryByRole("link", { name: "First" }), null);
+  fireEvent.click(slot.getByRole("button", { name: "Collapse all" }));
+  assert.equal(slot.queryByRole("link"), null);
+  fireEvent.click(slot.getByRole("button", { name: "Expand all" }));
+  assert.equal(slot.getAllByRole("link").length, 3);
+  assert.equal(slot.getByRole("link", { name: "First" }).getAttribute("aria-current"), "page");
+  assert.deepEqual(writes(), []);
+});
+
+test("a workstream filter spans lanes, hides redundant headings and restores folds", async (t) => {
+  const { slot, lane } = sidebar(t, { groups });
+  const select = await slot.findByRole("combobox");
+  fireEvent.click(lane("Working").getByRole("button", { name: "Paper" }));
+  fireEvent.change(select, { target: { value: "group:a" } });
+  assert.equal(slot.queryByRole("group"), null);
+  assert.equal(slot.queryByRole("link", { name: "Second" }), null);
+  assert.equal(lane("Working").getByRole("link").getAttribute("data-sidebar-thread-id"), "Working");
+  assert.equal(lane("Recent").getByRole("link").getAttribute("href"), "/threads/First");
+  fireEvent.change(select, { target: { value: "" } });
+  assert.equal(lane("Working").getByRole("button", { name: /Paper/ }).getAttribute("aria-expanded"), "false");
+  assert.ok(lane("Recent").getByRole("link", { name: "Second" }));
+});
+
+test("board reassignment, rename and removal update the active filter without a remount", async (t) => {
+  const board: BoardGroups = groups();
+  const { slot } = sidebar(t, { groups: () => structuredClone(board) });
+  const select = await slot.findByRole("combobox") as HTMLSelectElement;
+  fireEvent.change(select, { target: { value: "group:a" } });
+  board.groups.a.name = "Paper mill";
+  board.memberships.Working = "b";
+  await slot.behavior.experimental_invalidateRpc(null, "focus-board");
+  await slot.findByRole("option", { name: "Paper mill" });
+  assert.equal(select.value, "group:a");
+  assert.equal(slot.getAllByRole("link").length, 1);
+  delete board.groups.a;
+  await slot.behavior.experimental_invalidateRpc(null, "focus-board");
+  await waitFor(() => assert.equal(select.value, ""));
+  assert.ok(slot.getByRole("option", { name: "Ungrouped" }));
+  assert.equal(slot.getAllByRole("link").length, 3);
+});
+
+test("a grouped thread follows Done and Undo without losing its workstream", async (t) => {
+  const { lane, box, slot } = sidebar(t, { groups });
+  await slot.findByRole("combobox");
+  fireEvent.click(await box("Second"));
+  const undo = await slot.findByRole("button", { name: "Undo" });
+  fireEvent.click(lane("Done").getByRole("button"));
+  assert.ok(lane("Done").getByRole("group", { name: "Ink" }));
+  fireEvent.click(undo);
+  await waitFor(() => assert.ok(lane("Recent").getByRole("group", { name: "Ink" })));
+});

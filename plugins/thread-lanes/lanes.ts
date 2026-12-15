@@ -1,6 +1,5 @@
 // Lane classification for the sidebar, mirroring the Focus Board's Attention
-// grouping (bb-plugin-focus-board components/grouping.ts): Needs you, Unread,
-// Working, then idle threads bucketed by age. Pure, so it is unit-testable.
+// grouping. Show live work first, then requests for input and unread replies.
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 
 export type LaneId =
@@ -17,20 +16,21 @@ export type LaneId =
 export interface LaneDef {
   id: LaneId;
   label: string;
+  icon: string;
   /** Collapsed until the user opens it. */
   collapsedByDefault: boolean;
 }
 
 export const LANES: readonly LaneDef[] = [
-  { id: "pinned", label: "Pinned", collapsedByDefault: false },
-  { id: "attention", label: "Needs you", collapsedByDefault: false },
-  { id: "unread", label: "Unread", collapsedByDefault: false },
-  { id: "working", label: "Working", collapsedByDefault: false },
-  { id: "recent", label: "Recent", collapsedByDefault: false },
-  { id: "today", label: "Today", collapsedByDefault: false },
-  { id: "earlier", label: "Earlier", collapsedByDefault: true },
-  { id: "parked", label: "Parked", collapsedByDefault: false },
-  { id: "done", label: "Done", collapsedByDefault: true },
+  { id: "pinned", label: "Pinned", icon: "Pin", collapsedByDefault: false },
+  { id: "working", label: "Working", icon: "Activity", collapsedByDefault: false },
+  { id: "attention", label: "Needs you", icon: "MessageCircleWarning", collapsedByDefault: false },
+  { id: "unread", label: "Unread", icon: "Mail", collapsedByDefault: false },
+  { id: "recent", label: "Recent", icon: "History", collapsedByDefault: true },
+  { id: "today", label: "Today", icon: "Calendar", collapsedByDefault: true },
+  { id: "earlier", label: "Earlier", icon: "List", collapsedByDefault: true },
+  { id: "parked", label: "Parked", icon: "ParkingSquare", collapsedByDefault: false },
+  { id: "done", label: "Done", icon: "CircleCheck", collapsedByDefault: true },
 ];
 
 const HOUR = 60 * 60 * 1000;

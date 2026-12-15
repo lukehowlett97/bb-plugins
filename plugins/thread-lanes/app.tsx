@@ -1,12 +1,10 @@
-// bb-plugin-thread-lanes — a sidebar thread list grouped into the Focus
-// Board's attention lanes: Pinned, Needs you, Unread, Working, idle threads by
-// age (Recent, Today, Earlier), then the Focus Board's manual Parked and Done.
-//
+// Thread Lanes groups the live sidebar by activity, then Focus Board workstream.
 // It registers an `experimental_threadList` replacement. Pick it (or bb's own
 // list) under Settings → Appearance → Sidebar.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type SyntheticEvent } from "react";
 import {
   definePluginApp,
+  experimental_Icon as Icon,
   experimental_THREAD_ACTION_GROUPS as ACTION_GROUPS,
   experimental_ThreadActionsContextMenu as ThreadActionsContextMenu,
   experimental_ThreadStatusGlyph as ThreadStatusGlyph,
@@ -16,40 +14,35 @@ import {
   useSidebarThreadRowStatus,
   type PluginSidebarThread,
   type PluginThreadActionsInlineItem,
-  type PluginThreadActionTarget,
   type PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
-import { useBoardMarkActions, useBoardMarks } from "./board-marks.ts";
-import { buildLanes, LANES, relativeTime, type BoardMarks, type LaneDef } from "./lanes.ts";
+import { useBoardGroups, useBoardMarkActions, useBoardMarks } from "./board-marks.ts";
+import { relativeTime } from "./lanes.ts";
+import { buildSidebar, type LaneRows } from "./workstreams.ts";
+import { styles } from "./styles.ts";
 
 const COLLAPSE_KEY = "thread-lanes:collapsed";
 
-const CSS = `
-.tl-root { display: flex; flex-direction: column; padding: 4px 6px 12px; gap: 2px; }
-.tl-lane-head {
-  display: flex; align-items: center; gap: 6px; width: 100%;
-  padding: 6px 6px 4px; margin-top: 4px; border: 0; background: none; cursor: pointer;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase;
-  color: var(--muted-foreground); text-align: left; border-radius: var(--radius, 6px);
+// BB's icon set varies by release. Draw the lane and fold glyphs that
+// otherwise resolve to the host's generic bolt on 0.52.
+const paths: Record<string, string> = {
+  Activity: "M3 12h4l3-8 4 16 3-8h4",
+  MessageCircleWarning: "M21 11a9 9 0 0 1-13 8l-5 2 1.6-5.1A9 9 0 1 1 21 11ZM12 7v5m0 3v.1",
+  History: "M4 11a8 8 0 1 1 2 7M4 5v6h6M12 8v5l3 2",
+  List: "M4 6h16M4 12h16M4 18h10",
+  ParkingSquare: "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM10 17V7h3a3 3 0 0 1 0 6h-3",
+  ChevronsUpDown: "m6 9 6-6 6 6M6 15l6 6 6-6",
+  ChevronsDownUp: "m6 3 6 6 6-6M6 21l6-6 6 6",
+};
+
+function LaneIcon({ name }: { name: string }) {
+  return paths[name] ? (
+    <svg className="tl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" aria-hidden>
+      <path d={paths[name]} />
+    </svg>
+  ) : <Icon name={name} className="tl-icon" aria-hidden />;
 }
-.tl-lane-head:hover { color: var(--foreground); }
-.tl-chev { width: 10px; display: inline-block; transition: transform 120ms; }
-.tl-chev[data-open="false"] { transform: rotate(-90deg); }
-.tl-count { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; }
-.tl-row {
-  display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px;
-  border-radius: var(--radius, 6px); color: var(--foreground); text-decoration: none;
-  font-size: 13px;
-}
-.tl-row:hover { background: var(--sidebar-accent, var(--accent)); }
-.tl-row[aria-current="page"] { background: var(--sidebar-accent, var(--accent)); font-weight: 500; }
-.tl-row[data-child="true"] { padding-left: 20px; }
-.tl-glyph { width: 16px; flex: none; display: inline-flex; justify-content: center; }
-.tl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-row[data-unread="true"] .tl-title { font-weight: 600; }
-.tl-time { flex: none; font-size: 11px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.tl-empty { padding: 12px 8px; font-size: 12px; color: var(--muted-foreground); }
-`;
 
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -73,35 +66,77 @@ function readCollapsed(): Record<string, boolean> {
   }
 }
 
-function useCollapsed(): [Record<string, boolean>, (id: string, value: boolean) => void] {
-  const [state, setState] = useState(readCollapsed);
-  const set = (id: string, value: boolean) =>
-    setState((prev) => {
-      const next = { ...prev, [id]: value };
-      try {
-        localStorage.setItem(COLLAPSE_KEY, JSON.stringify(next));
-      } catch {
-        /* storage full or blocked: keep it in memory */
-      }
-      return next;
-    });
-  return [state, set];
+// Filtered views start open. Navigating to a thread temporarily reveals its
+// path, but an explicit click can fold it again, including the active lane.
+function useFolds(lanes: LaneRows[], active: string | null, scope: string, term: string) {
+  const [saved, setSaved] = useState(readCollapsed);
+  const [temporary, setTemporary] = useState<Record<string, boolean>>({});
+  const [revealed, setRevealed] = useState<string[]>([]);
+  const filtered = !!(scope || term);
+  const containsActive = (t: PluginSidebarThread) => t.id === active;
+  const current = lanes.find((row) => row.threads.some(containsActive));
+  const parent = current?.lane.id;
+  const child = current?.workstreams.find((group) => group.threads.some(containsActive))?.key;
+
+  useLayoutEffect(() => setTemporary({}), [scope, term]);
+  useLayoutEffect(() => {
+    setRevealed(parent ? (child ? [parent, child] : [parent]) : []);
+  }, [active, parent, child]);
+
+  function open(key: string, defaultClosed = false) {
+    if (revealed.includes(key)) return true;
+    return filtered ? !temporary[key] : !(saved[key] ?? defaultClosed);
+  }
+  function fold(keys: string[], closed: boolean) {
+    const changes = Object.fromEntries(keys.map((key) => [key, closed]));
+    setRevealed((previous) => previous.filter((key) => !keys.includes(key)));
+    if (filtered) {
+      setTemporary({ ...temporary, ...changes });
+      return;
+    }
+    const next = { ...saved, ...changes };
+    setSaved(next);
+    try {
+      localStorage.setItem(COLLAPSE_KEY, JSON.stringify(next));
+    } catch {
+      // Storage can be disabled. The window still remembers the choice.
+    }
+  }
+  const expand = lanes.every(({ lane }) => !open(lane.id, lane.collapsedByDefault));
+  function toggleAll() {
+    const keys = lanes.flatMap(({ lane, workstreams }) =>
+      expand ? [lane.id, ...workstreams.map((w) => w.key)] : [lane.id]);
+    fold(keys, !expand);
+  }
+  return { open, fold, expand, toggleAll };
 }
 
-function actionTarget(thread: PluginSidebarThread): PluginThreadActionTarget {
-  const env = thread.environment;
-  return {
-    id: thread.id,
-    projectId: thread.projectId,
-    parentThreadId: thread.parentThreadId,
-    parentNotifications: thread.parentNotifications,
-    archivedAt: thread.archivedAt,
-    pinnedAt: thread.pinnedAt,
-    sectionId: thread.sectionId,
-    isUnread: thread.isUnread,
-    status: thread.status,
-    environment: env && env.id ? { id: env.id, path: env.path } : null,
-  };
+type Marks = ReturnType<typeof useBoardMarks>;
+type MarkActions = ReturnType<typeof useMarkActions>;
+
+// A lane move unmounts the original control. Keep keyboard users on the
+// same thread, or offer Undo when the destination lane is collapsed.
+function useMarkActions(marks: Marks) {
+  const actions = useBoardMarkActions(marks);
+  const [focus, setFocus] = useState<{ list: Element; control: HTMLElement; threadId: string } | null>(null);
+  useLayoutEffect(() => {
+    // The mutation can resolve before React re-enables the new checkbox.
+    if (!focus || actions.pending.has(focus.threadId)) return;
+    setFocus(null);
+    const { list, control, threadId } = focus;
+    if (!list.isConnected || (document.activeElement !== document.body && document.activeElement !== control)) return;
+    const targets = list.querySelectorAll<HTMLInputElement | HTMLButtonElement>(".tl-check input, .tl-notice button");
+    Array.from(targets).find((target) => target.value === threadId)?.focus();
+  }, [focus, actions.pending]);
+  async function activate(event: SyntheticEvent<HTMLElement>, threadId: string, save: () => Promise<void>) {
+    const { currentTarget: control, nativeEvent } = event;
+    // Keyboard-generated clicks have detail 0. Never scroll a pointer user to Done.
+    const keyboard = "detail" in nativeEvent ? nativeEvent.detail === 0 : control.matches(":focus-visible");
+    const list = keyboard && control === document.activeElement ? control.closest(".tl-root") : null;
+    await save();
+    if (list) setFocus({ list, control, threadId });
+  }
+  return { ...actions, activate };
 }
 
 function ThreadRow({
@@ -109,153 +144,251 @@ function ThreadRow({
   active,
   now,
   onNavigate,
-  menu,
+  marks,
+  actions,
 }: {
   thread: PluginSidebarThread;
   active: boolean;
   now: number;
   onNavigate: () => void;
-  menu: readonly PluginThreadActionsInlineItem[];
+  marks: Marks;
+  actions: MarkActions;
 }) {
   const split = experimental_useSidebarThreadSplit(thread.id);
   const rowStatus = useSidebarThreadRowStatus(thread.id);
-  const target = useMemo(() => actionTarget(thread), [thread]);
+  const done = marks.done.has(thread.id);
+  const label = done ? "Mark not done" : "Mark done";
   return (
-    <ThreadActionsContextMenu thread={target} inline={menu}>
-      <a
-        {...split.splitProps}
-        className="tl-row"
-        href={thread.href}
-        aria-current={active ? "page" : undefined}
-        aria-label={thread.indicatorLabel ? `${thread.displayTitle}, ${thread.indicatorLabel}` : thread.displayTitle}
-        data-unread={thread.isUnread ? "true" : "false"}
-        data-child={thread.parentThreadId ? "true" : "false"}
-        title={thread.displayTitle}
-        onClick={() => onNavigate()}
-      >
-        <span className="tl-glyph">
-          <ThreadStatusGlyph indicator={thread.indicator} rowStatus={rowStatus} size="compact" />
-        </span>
-        <span className="tl-title">
-          <ThreadTitle threadId={thread.id} />
-        </span>
-        <span className="tl-time">{relativeTime(thread.updatedAt, now)}</span>
-      </a>
+    <ThreadActionsContextMenu thread={thread} inline={markMenu(thread, marks, actions)}>
+      <div className="tl-row" data-done={done}>
+        <a
+          {...split.splitProps}
+          className="tl-link"
+          href={thread.href}
+          aria-current={active ? "page" : undefined}
+          aria-label={thread.indicatorLabel ? `${thread.displayTitle}, ${thread.indicatorLabel}` : thread.displayTitle}
+          data-sidebar-thread-id={thread.id}
+          data-sidebar-thread-shortcut-target=""
+          data-unread={thread.isUnread}
+          data-child={!!thread.parentThreadId}
+          title={thread.displayTitle}
+          onClick={onNavigate}
+        >
+          <span className="tl-glyph">
+            <ThreadStatusGlyph indicator={thread.indicator} rowStatus={rowStatus} size="compact" />
+          </span>
+          <span className="tl-title">
+            <ThreadTitle threadId={thread.id} />
+          </span>
+          <span className="tl-time">{relativeTime(thread.updatedAt, now)}</span>
+        </a>
+        {marks.canDone && (
+          <label className="tl-check" title={label}>
+            <input
+              type="checkbox"
+              value={thread.id}
+              aria-label={`${label} · ${thread.displayTitle}`}
+              checked={done}
+              disabled={actions.pending.has(thread.id)}
+              onChange={(event) => void actions.activate(event, thread.id, () => actions.toggleDone(thread))}
+            />
+            <svg viewBox="0 0 14 14" aria-hidden="true">
+              <path d="m2.4 7.2 3 3 6-6.5" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </label>
+        )}
+      </div>
     </ThreadActionsContextMenu>
   );
 }
 
-type MarkActions = ReturnType<typeof useBoardMarkActions>;
-
 /** Park / Done entries for a row's right-click menu, written to the Focus Board. */
 function markMenu(
-  threadId: string,
-  marks: BoardMarks & { canPark: boolean },
+  thread: PluginSidebarThread,
+  marks: Marks,
   actions: MarkActions,
 ): PluginThreadActionsInlineItem[] {
-  const parked = marks.parked.has(threadId);
-  const done = marks.done.has(threadId);
-  const items: PluginThreadActionsInlineItem[] = [
-    {
+  const parked = marks.parked.has(thread.id);
+  const done = marks.done.has(thread.id);
+  const items: PluginThreadActionsInlineItem[] = [];
+  if (actions.pending.has(thread.id)) return items;
+  if (marks.canPark) {
+    items.push({
       key: "thread-lanes/park",
       group: ACTION_GROUPS.state,
       action: {
         label: parked ? "Unpark" : "Park",
         icon: parked ? "ArchiveRestore" : "ParkingSquare",
-        run: async () => { await actions.setParked(threadId, !parked); },
+        run: () => actions.toggleParked(thread.id),
       },
-    },
-    {
+    });
+  }
+  if (marks.canDone) {
+    items.push({
       key: "thread-lanes/done",
       group: ACTION_GROUPS.state,
       action: {
         label: done ? "Mark not done" : "Mark done",
         icon: done ? "Undo2" : "CircleCheck",
-        run: async () => { await actions.setDone(threadId, !done); },
+        run: () => actions.toggleDone(thread),
       },
-    },
-  ];
-  return marks.canPark ? items : items.slice(1);
+    });
+  }
+  return items;
+}
+
+function Heading({ label, icon, count, expanded, selected, toggle }: {
+  label: string;
+  icon?: string;
+  count: number;
+  expanded: boolean;
+  selected: boolean;
+  toggle: () => void;
+}) {
+  return (
+    <button type="button" className="tl-head" aria-expanded={expanded} data-current={selected} onClick={toggle}>
+      <Icon name="ChevronRight" className="tl-icon tl-chev" aria-hidden />
+      {icon && <LaneIcon name={icon} />}
+      <span className="tl-title" title={label}>{label}</span>
+      {(icon || count > 1 || !expanded) && <span className="tl-count">{count}</span>}
+    </button>
+  );
 }
 
 function Lane({
-  lane,
-  threads,
-  open,
-  onToggle,
-  activeThreadId,
-  now,
-  onNavigate,
-  marks,
-  actions,
+  row: { lane, threads, workstreams }, folds, activeThreadId, ...props
 }: {
-  lane: LaneDef;
-  threads: readonly PluginSidebarThread[];
-  open: boolean;
-  onToggle: () => void;
+  row: LaneRows;
+  folds: ReturnType<typeof useFolds>;
   activeThreadId: string | null;
   now: number;
   onNavigate: () => void;
-  marks: BoardMarks & { canPark: boolean };
+  marks: Marks;
   actions: MarkActions;
 }) {
+  const active = (t: PluginSidebarThread) => t.id === activeThreadId;
+  const rows = (list: PluginSidebarThread[]) => (
+    <div className="tl-rows">
+      {list.map((t) => <ThreadRow key={t.id} thread={t} active={active(t)} {...props} />)}
+    </div>
+  );
+  const expanded = folds.open(lane.id, lane.collapsedByDefault);
   return (
-    <section aria-label={lane.label}>
-      <button type="button" className="tl-lane-head" aria-expanded={open} onClick={onToggle}>
-        <span className="tl-chev" data-open={open ? "true" : "false"}>▾</span>
-        {lane.label}
-        <span className="tl-count">{threads.length}</span>
-      </button>
-      {open &&
-        threads.map((t) => (
-          <ThreadRow
-            key={t.id}
-            thread={t}
-            active={t.id === activeThreadId}
-            now={now}
-            onNavigate={onNavigate}
-            menu={markMenu(t.id, marks, actions)}
-          />
-        ))}
+    <section className="tl-lane" data-lane={lane.id} aria-label={lane.label}>
+      <Heading label={lane.label} icon={lane.icon} count={threads.length} expanded={expanded}
+        selected={threads.some(active)} toggle={() => folds.fold([lane.id], expanded)} />
+      {expanded && (workstreams.length === 0 ? rows(threads) : workstreams.map((group) => {
+        const open = folds.open(group.key);
+        return (
+          <div className="tl-stream" key={group.key} role="group" aria-label={group.name}>
+            <Heading label={group.name} count={group.threads.length} expanded={open}
+              selected={group.threads.some(active)} toggle={() => folds.fold([group.key], open)} />
+            {open && rows(group.threads)}
+          </div>
+        );
+      }))}
     </section>
+  );
+}
+
+function UndoNotice({ actions }: { actions: MarkActions }) {
+  const { change, setLast } = actions;
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!change || focused) return;
+    const timer = setTimeout(() => setLast(null), 8000);
+    return () => clearTimeout(timer);
+  }, [change, focused, setLast]);
+  if (!change) return null;
+  return (
+    <div className="tl-notice" role="status">
+      <span className="tl-title" title={change.title}>
+        {change.done ? "Marked done" : "Done cleared"} · {change.title}
+      </span>
+      <button
+        type="button"
+        value={change.id}
+        disabled={actions.pending.has(change.id)}
+        onClick={(event) => void actions.activate(event, change.id, actions.undo)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+      >
+        Undo
+      </button>
+    </div>
   );
 }
 
 function LanesList({ activeThreadId, onNavigate }: PluginThreadListProps) {
   const { status, threads } = experimental_useSidebarThreads();
   const now = useNow(30_000);
-  const [collapsed, setCollapsed] = useCollapsed();
+  const groups = useBoardGroups();
   const marks = useBoardMarks();
-  const actions = useBoardMarkActions();
-  const lanes = useMemo(() => buildLanes(threads, now, marks), [threads, now, marks]);
+  const actions = useMarkActions(marks);
+  const [filter, setFilter] = useState("");
+  const [search, setSearch] = useState<string | null>(null);
+  const term = search?.trim() ?? "";
+  const { lanes, options, scope, total } = useMemo(
+    () => buildSidebar(threads, now, marks, groups, filter, term),
+    [threads, now, marks, groups, filter, term],
+  );
+  const folds = useFolds(lanes, activeThreadId, scope, term);
+  const foldLabel = folds.expand ? "Expand all" : "Collapse all";
+  // Forget a deleted or newly empty group instead of silently reapplying it later.
+  useEffect(() => { if (filter !== scope) setFilter(scope); }, [filter, scope]);
 
   if (status === "loading") return <div className="tl-empty">Loading threads…</div>;
   if (status === "error") return <div className="tl-empty">Couldn't load threads.</div>;
 
   return (
     <div className="tl-root">
-      <style>{CSS}</style>
-      {LANES.map((lane) => {
-        const list = lanes.get(lane.id) ?? [];
-        if (list.length === 0) return null;
-        // The open thread's lane always shows, so the selection never hides.
-        const holdsActive = activeThreadId !== null && list.some((t) => t.id === activeThreadId);
-        const isCollapsed = collapsed[lane.id] ?? lane.collapsedByDefault;
-        return (
-          <Lane
-            key={lane.id}
-            lane={lane}
-            threads={list}
-            open={!isCollapsed || holdsActive}
-            onToggle={() => setCollapsed(lane.id, !isCollapsed)}
-            activeThreadId={activeThreadId}
-            now={now}
-            onNavigate={onNavigate}
-            marks={marks}
-            actions={actions}
-          />
-        );
-      })}
+      <style>{styles}</style>
+      <div className="tl-toolbar">
+        <div className="tl-top">
+          <strong>Threads</strong>
+          <button type="button" title="Search threads" aria-label="Search threads" aria-expanded={search !== null}
+            onClick={() => setSearch(search === null ? "" : null)}>
+            <Icon name="Search" className="tl-icon" aria-hidden />
+          </button>
+          <button type="button" title={foldLabel} aria-label={foldLabel} disabled={!total} onClick={folds.toggleAll}>
+            <LaneIcon name={folds.expand ? "ChevronsUpDown" : "ChevronsDownUp"} />
+          </button>
+        </div>
+        {search !== null && (
+          <input autoFocus className="tl-search" type="search" value={search}
+            placeholder="Find a thread or workstream" aria-label="Find a thread or workstream"
+            onChange={(e) => setSearch(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setSearch(null);
+              }
+            }} />
+        )}
+        {options.length > 0 && (
+          <label className="tl-scope" data-filtered={!!scope}>
+            <Icon name="Layers" className="tl-icon" aria-hidden />
+            <span className="tl-title">{options.find(([key]) => key === scope)?.[1] ?? "All workstreams"}</span>
+            <span className="tl-count">{total}</span>
+            <Icon name="ChevronDown" className="tl-icon" aria-hidden />
+            <select aria-label="Filter by workstream" value={scope} onChange={(e) => setFilter(e.currentTarget.value)}>
+              <option value="">All workstreams</option>
+              {options.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      {lanes.map((row) => (
+        <Lane key={row.lane.id} row={row} folds={folds} activeThreadId={activeThreadId}
+          now={now} onNavigate={onNavigate} marks={marks} actions={actions} />
+      ))}
+      {!total && <div className="tl-empty">
+        {scope || term ? <>No matching threads. <button type="button" onClick={() => {
+          setFilter(""); setSearch(null);
+        }}>Show all threads</button></> : "No threads"}
+      </div>}
+      {actions.change && <UndoNotice actions={actions} />}
     </div>
   );
 }
@@ -264,7 +397,7 @@ export default definePluginApp((app) => {
   app.slots.experimental_threadList({
     id: "lanes",
     title: "Lanes",
-    description: "Threads grouped like the Focus Board: Needs you, Unread, Working, by age, then Parked and Done.",
+    description: "Threads grouped by activity, with collapsible Focus Board workstreams and search.",
     component: LanesList,
   });
 });
