@@ -1,7 +1,7 @@
 // Thread Lanes groups the live sidebar by activity, then Focus Board workstream.
 // It registers an `experimental_threadList` replacement. Pick it (or bb's own
 // list) under Settings → Appearance → Sidebar.
-import { useEffect, useLayoutEffect, useMemo, useState, type SyntheticEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode, type SyntheticEvent } from "react";
 import {
   definePluginApp,
   experimental_Icon as Icon,
@@ -18,7 +18,7 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { useBoardGroups, useBoardMarkActions, useBoardMarks } from "./board-marks.ts";
 import { relativeTime } from "./lanes.ts";
-import { buildSidebar, type LaneRows } from "./workstreams.ts";
+import { buildSidebar, type LaneRows, type ThreadBranch } from "./workstreams.ts";
 import { styles } from "./styles.ts";
 
 const COLLAPSE_KEY = "thread-lanes:collapsed";
@@ -30,6 +30,7 @@ const paths: Record<string, string> = {
   MessageCircleWarning: "M21 11a9 9 0 0 1-13 8l-5 2 1.6-5.1A9 9 0 1 1 21 11ZM12 7v5m0 3v.1",
   History: "M4 11a8 8 0 1 1 2 7M4 5v6h6M12 8v5l3 2",
   List: "M4 6h16M4 12h16M4 18h10",
+  Branch: "M6 8v8m0-3c7 0 12 0 12-5M3 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0M15 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
   ParkingSquare: "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM10 17V7h3a3 3 0 0 1 0 6h-3",
   ChevronsUpDown: "m6 9 6-6 6 6M6 15l6 6 6-6",
   ChevronsDownUp: "m6 3 6 6 6-6M6 21l6-6 6 6",
@@ -66,6 +67,15 @@ function readCollapsed(): Record<string, boolean> {
   }
 }
 
+function pathToThread(roots: ThreadBranch[], active: string): string[] | undefined {
+  for (const branch of roots) {
+    if (!branch.contextOnly && branch.thread.id === active) return [];
+    if (!branch.children.length) continue;
+    const path = pathToThread(branch.children, active);
+    if (path) return [branch.key, ...path];
+  }
+}
+
 // Filtered views start open. Navigating to a thread temporarily reveals its
 // path, but an explicit click can fold it again, including the active lane.
 function useFolds(lanes: LaneRows[], active: string | null, scope: string, term: string) {
@@ -75,13 +85,16 @@ function useFolds(lanes: LaneRows[], active: string | null, scope: string, term:
   const filtered = !!(scope || term);
   const containsActive = (t: PluginSidebarThread) => t.id === active;
   const current = lanes.find((row) => row.threads.some(containsActive));
-  const parent = current?.lane.id;
-  const child = current?.workstreams.find((group) => group.threads.some(containsActive))?.key;
+  const group = current?.workstreams.find((group) => group.threads.some(containsActive));
+  const ancestors = current && active ? pathToThread(group?.roots ?? current.roots, active) ?? [] : [];
+  const path = current ? [current.lane.id, ...(group ? [group.key] : []), ...ancestors] : [];
+  // Polling rebuilds the tree. Re-open only on navigation or a real path change.
+  const pathKey = JSON.stringify(path);
 
   useLayoutEffect(() => setTemporary({}), [scope, term]);
   useLayoutEffect(() => {
-    setRevealed(parent ? (child ? [parent, child] : [parent]) : []);
-  }, [active, parent, child]);
+    setRevealed(path);
+  }, [active, pathKey]);
 
   function open(key: string, defaultClosed = false) {
     if (revealed.includes(key)) return true;
@@ -104,11 +117,26 @@ function useFolds(lanes: LaneRows[], active: string | null, scope: string, term:
   }
   const expand = lanes.every(({ lane }) => !open(lane.id, lane.collapsedByDefault));
   function toggleAll() {
-    const keys = lanes.flatMap(({ lane, workstreams }) =>
-      expand ? [lane.id, ...workstreams.map((w) => w.key)] : [lane.id]);
+    const keys: string[] = [];
+    function includeBranches(roots: ThreadBranch[]) {
+      for (const branch of roots) {
+        if (!branch.children.length) continue;
+        keys.push(branch.key);
+        includeBranches(branch.children);
+      }
+    }
+    for (const { lane, workstreams, roots } of lanes) {
+      keys.push(lane.id);
+      if (!expand) continue;
+      includeBranches(roots);
+      for (const group of workstreams) {
+        keys.push(group.key);
+        includeBranches(group.roots);
+      }
+    }
     fold(keys, !expand);
   }
-  return { open, fold, expand, toggleAll };
+  return { open, fold, expand, toggleAll, ancestors };
 }
 
 type Marks = ReturnType<typeof useBoardMarks>;
@@ -146,6 +174,7 @@ function ThreadRow({
   onNavigate,
   marks,
   actions,
+  children,
 }: {
   thread: PluginSidebarThread;
   active: boolean;
@@ -153,11 +182,13 @@ function ThreadRow({
   onNavigate: () => void;
   marks: Marks;
   actions: MarkActions;
+  children?: ReactNode;
 }) {
   const split = experimental_useSidebarThreadSplit(thread.id);
   const rowStatus = useSidebarThreadRowStatus(thread.id);
   const done = marks.done.has(thread.id);
   const label = done ? "Mark not done" : "Mark done";
+  const time = <span className="tl-time">{relativeTime(thread.updatedAt, now)}</span>;
   return (
     <ThreadActionsContextMenu thread={thread} inline={markMenu(thread, marks, actions)}>
       <div className="tl-row" data-done={done}>
@@ -170,7 +201,6 @@ function ThreadRow({
           data-sidebar-thread-id={thread.id}
           data-sidebar-thread-shortcut-target=""
           data-unread={thread.isUnread}
-          data-child={!!thread.parentThreadId}
           title={thread.displayTitle}
           onClick={onNavigate}
         >
@@ -180,8 +210,9 @@ function ThreadRow({
           <span className="tl-title">
             <ThreadTitle threadId={thread.id} />
           </span>
-          <span className="tl-time">{relativeTime(thread.updatedAt, now)}</span>
+          {!children && time}
         </a>
+        {children && <>{children}{time}</>}
         {marks.canDone && (
           <label className="tl-check" title={label}>
             <input
@@ -256,7 +287,7 @@ function Heading({ label, icon, count, expanded, selected, toggle }: {
 }
 
 function Lane({
-  row: { lane, threads, workstreams }, folds, activeThreadId, ...props
+  row: { lane, threads, workstreams, roots }, folds, activeThreadId, ...props
 }: {
   row: LaneRows;
   folds: ReturnType<typeof useFolds>;
@@ -267,23 +298,45 @@ function Lane({
   actions: MarkActions;
 }) {
   const active = (t: PluginSidebarThread) => t.id === activeThreadId;
-  const rows = (list: PluginSidebarThread[]) => (
-    <div className="tl-rows">
-      {list.map((t) => <ThreadRow key={t.id} thread={t} active={active(t)} {...props} />)}
-    </div>
-  );
+  function renderBranch({ key, thread, contextOnly, children }: ThreadBranch): ReactNode {
+    const count = children.length;
+    const expanded = folds.open(key);
+    const label = `${count} child ${count === 1 ? "thread" : "threads"} of ${thread.displayTitle}`;
+    const toggle = count > 0 && (
+      <button type="button" className={contextOnly ? "tl-source" : "tl-branch-toggle"}
+        title={label} aria-label={label} aria-expanded={expanded} data-current={folds.ancestors.includes(key)}
+        onClick={() => folds.fold([key], expanded)}>
+        {contextOnly && <><LaneIcon name="Branch" /><span className="tl-title">From {thread.displayTitle}</span></>}
+        <span className="tl-count">{count}</span>
+        <Icon name="ChevronRight" className="tl-icon tl-chev" aria-hidden />
+      </button>
+    );
+    return (
+      <div className="tl-node" key={key}>
+        {contextOnly ? toggle : (
+          <ThreadRow thread={thread} active={active(thread)} {...props}>{toggle}</ThreadRow>
+        )}
+        {expanded && count > 0 && (
+          <div className="tl-children" role="group" aria-label={label}>
+            {children.map(renderBranch)}
+          </div>
+        )}
+      </div>
+    );
+  }
+  const rows = (list: ThreadBranch[]) => <div className="tl-rows">{list.map(renderBranch)}</div>;
   const expanded = folds.open(lane.id, lane.collapsedByDefault);
   return (
     <section className="tl-lane" data-lane={lane.id} aria-label={lane.label}>
       <Heading label={lane.label} icon={lane.icon} count={threads.length} expanded={expanded}
         selected={threads.some(active)} toggle={() => folds.fold([lane.id], expanded)} />
-      {expanded && (workstreams.length === 0 ? rows(threads) : workstreams.map((group) => {
+      {expanded && (workstreams.length === 0 ? rows(roots) : workstreams.map((group) => {
         const open = folds.open(group.key);
         return (
           <div className="tl-stream" key={group.key} role="group" aria-label={group.name}>
             <Heading label={group.name} count={group.threads.length} expanded={open}
               selected={group.threads.some(active)} toggle={() => folds.fold([group.key], open)} />
-            {open && rows(group.threads)}
+            {open && rows(group.roots)}
           </div>
         );
       }))}
@@ -397,7 +450,7 @@ export default definePluginApp((app) => {
   app.slots.experimental_threadList({
     id: "lanes",
     title: "Lanes",
-    description: "Threads grouped by activity, with collapsible Focus Board workstreams and search.",
+    description: "Threads grouped by activity, with collapsible workstreams, child threads and search.",
     component: LanesList,
   });
 });

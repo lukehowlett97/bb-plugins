@@ -22,7 +22,7 @@ Each one is an ordinary plugin directory under `plugins/`, indexed by
 | `prompt-pin` | Pins your most recent prompt in a bubble at the top of the thread while you scroll through the reply. |
 | `thread-days` | Shows the newest 10 threads in the sidebar with a See more toggle, and a dated divider where each earlier day starts. |
 | `thread-dots` | Coloured dots instead of spinners in the thread list: unopened, working, cache hot, cache cold. |
-| `thread-lanes` | Group sidebar threads by activity, then by Focus Board workstream. Search titles or workstreams, fold sections, filter to one workstream and mark threads Done with Undo. Without Focus Board the activity lanes still work. |
+| `thread-lanes` | Group sidebar threads by activity, then by Focus Board workstream. Fold children under their parent. A “From” heading names a parent in another section or outside the search results. Search titles or workstreams, filter to one workstream and mark threads Done with Undo. Without Focus Board the activity lanes and trees still work. |
 | `usage-rail` | A Usage icon on the navigation rail: hover for Claude Code and Codex limits, click for the full page. |
 | `workstreams-home` | Open New thread from the rail, resume or search recent chats, check Measure support pods and pin workstreams to the home page. [Setup and controls](plugins/workstreams-home/README.md). |
 | `voice-keys` | Keys for voice input: while dictating, **Enter** sends it and **Space** stops and adds it to the draft. |

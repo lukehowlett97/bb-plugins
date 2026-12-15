@@ -14,19 +14,25 @@ after(() => window.close());
 const app = await loadPluginApp(() => import("./app.tsx"));
 
 function sidebar(t: TestContext, options: {
+  threads?: PluginSidebarThread[];
+  active?: string;
+  collapsed?: string[];
   parked?: boolean;
   missingBoard?: boolean;
   groups?: () => BoardGroups;
   onSave?: (id: string) => Promise<void>;
 } = {}) {
   localStorage.clear();
-  const threads = ["First", "Second", "Working"].map((id) => ({
+  if (options.collapsed) {
+    localStorage.setItem("thread-lanes:collapsed", JSON.stringify(Object.fromEntries(options.collapsed.map((k) => [k, true]))));
+  }
+  const threads = options.threads ?? ["First", "Second", "Working"].map((id) => ({
     id, displayTitle: id, href: "/threads/" + id, updatedAt: Date.now(),
     indicator: "none", status: id === "Working" ? "active" : "idle",
   } as PluginSidebarThread));
   const navigate = t.mock.fn();
   const slot = renderSlot<PluginThreadListProps, typeof focusBoardContract>(app.threadLists[0], {
-    activeThreadId: "First", activeProjectId: null, isCompactViewport: false,
+    activeThreadId: options.active ?? "First", activeProjectId: null, isCompactViewport: false,
     onNavigate: navigate, experimental_scrollElement: document.body,
   }, {
     sidebarThreads: { threads },
@@ -189,4 +195,78 @@ test("a grouped thread follows Done and Undo without losing its workstream", asy
   assert.ok(lane("Done").getByRole("group", { name: "Ink" }));
   fireEvent.click(undo);
   await waitFor(() => assert.ok(lane("Recent").getByRole("group", { name: "Ink" })));
+});
+
+function thread(id: string, hours: number, parentThreadId: string | null = null) {
+  return {
+    id, parentThreadId, displayTitle: id, href: "/threads/" + id,
+    updatedAt: Date.now() - hours * 3_600_000, status: "idle", indicator: "none",
+  } as PluginSidebarThread;
+}
+
+test("eight older children stay with their parent above an unrelated selected thread", async (t) => {
+  const kids = Array.from({ length: 8 }, (_, i) => thread("Task " + i, 12 + i, "Automation"));
+  const threads = [thread("Automation", 2), thread("Audience", 4), ...kids];
+  const { slot, navigate, writes, lane } = sidebar(t, {
+    threads, active: "Audience",
+    groups: () => ({
+      groups: { a: { name: "Setup" } },
+      memberships: Object.fromEntries(threads.map(({ id }) => [id, "a"])),
+    }),
+  });
+  await slot.findByRole("combobox");
+  const rows = () => slot.getAllByRole("link").map((el) => el.dataset.sidebarThreadId);
+  assert.deepEqual(rows(), ["Automation", ...kids.map((kid) => kid.id), "Audience"]);
+  assert.ok(lane("Today").getByRole("button", { name: /Setup\s*10/ }));
+  const fold = slot.getByRole("button", { name: "8 child threads of Automation" });
+  assert.equal(fold.closest("a"), null);
+  assert.ok(fold.closest(".tl-row")?.contains(slot.getByRole("link", { name: "Automation" })));
+  fireEvent.click(fold);
+  assert.equal(fold.getAttribute("aria-expanded"), "false");
+  assert.deepEqual(rows(), ["Automation", "Audience"]);
+  assert.equal(slot.getByRole("link", { name: "Audience" }).getAttribute("aria-current"), "page");
+  const select = slot.getByRole("combobox");
+  fireEvent.change(select, { target: { value: "group:a" } });
+  assert.equal(rows().length, 10);
+  fireEvent.change(select, { target: { value: "" } });
+  assert.deepEqual(rows(), ["Automation", "Audience"]);
+  fireEvent.click(slot.getByRole("button", { name: "Collapse all" }));
+  fireEvent.click(slot.getByRole("button", { name: "Expand all" }));
+  assert.equal(rows().length, 10);
+  assert.equal(navigate.mock.callCount(), 0);
+  assert.deepEqual(writes(), []);
+});
+
+test("a selected grandchild reveals the whole path and can be folded without losing selection", async (t) => {
+  const threads = [thread("Root", 2), thread("Middle", 3, "Root"), thread("Leaf", 4, "Middle")];
+  const { slot, box } = sidebar(t, {
+    threads, active: "Leaf", collapsed: ["today/thread:Root", "today/thread:Middle"],
+  });
+  await box("Leaf");
+  const parent = slot.getByRole("button", { name: "1 child thread of Root" });
+  const middle = slot.getByRole("button", { name: "1 child thread of Middle" });
+  fireEvent.click(middle);
+  fireEvent.click(parent);
+  assert.equal(parent.dataset.current, "true");
+  assert.equal(slot.queryByRole("link", { name: "Leaf" }), null);
+  fireEvent.click(parent);
+  assert.equal(slot.getByRole("button", { name: /of Middle/ }).getAttribute("aria-expanded"), "false");
+  fireEvent.click(slot.getByRole("button", { name: /of Middle/ }));
+  assert.equal(slot.getByRole("link", { name: "Leaf" }).getAttribute("aria-current"), "page");
+});
+
+test("moving the parent to Done leaves a collapsible heading, Undo rejoins the tree", async (t) => {
+  const threads = [thread("Parent", 2), thread("Child", 3, "Parent"), thread("Sibling", 4)];
+  const { slot, box, lane } = sidebar(t, { threads, active: "Sibling" });
+  fireEvent.click(await box("Parent"));
+  const undo = await slot.findByRole("button", { name: "Undo" });
+  const today = lane("Today");
+  assert.equal(today.queryByRole("link", { name: "Parent" }), null);
+  fireEvent.click(today.getByText("From Parent"));
+  assert.equal(today.queryByRole("link", { name: "Child" }), null);
+  fireEvent.click(today.getByText("From Parent"));
+  fireEvent.click(undo);
+  await today.findByRole("link", { name: "Parent" });
+  assert.equal(today.queryByText("From Parent"), null);
+  assert.equal(today.getAllByRole("link").length, 3);
 });

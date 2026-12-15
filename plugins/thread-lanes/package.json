@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-thread-lanes",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "test": "tsx --test *.test.ts",
@@ -12,7 +12,7 @@
   },
   "bb": {
     "name": "Thread Lanes",
-    "description": "Group sidebar threads by activity and Focus Board workstream. Filter, search and mark threads done.",
+    "description": "Group sidebar threads by activity and Focus Board workstream. Fold child threads under their parent, filter, search and mark threads done.",
     "branding": {
       "icon": "Columns3"
     },

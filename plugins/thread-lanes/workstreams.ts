@@ -10,12 +10,54 @@ export interface WorkstreamRows {
   key: string;
   name: string;
   threads: PluginSidebarThread[];
+  roots: ThreadBranch[];
 }
 
 export interface LaneRows {
   lane: LaneDef;
   threads: PluginSidebarThread[];
   workstreams: WorkstreamRows[];
+  roots: ThreadBranch[];
+}
+
+export interface ThreadBranch {
+  key: string;
+  thread: PluginSidebarThread;
+  contextOnly: boolean;
+  children: ThreadBranch[];
+}
+
+// Place each newest-first result with its ancestors on the first encounter.
+// This keeps a family together at its latest activity, even for a newer child.
+// Stop at the section boundary. An outside parent supplies a heading only.
+function threadTree(section: string, list: PluginSidebarThread[], visible: Map<string, PluginSidebarThread>) {
+  const local = new Map(list.map((t) => [t.id, t]));
+  const placed = new Map<string, ThreadBranch>();
+  const roots: ThreadBranch[] = [];
+  for (const thread of list) {
+    if (placed.has(thread.id)) continue;
+    const chain = new Set<string>();
+    let id: string | null = thread.id;
+    // A missing, archived or hidden parent leaves a top-level row. Also
+    // break malformed loops rather than losing an entire family.
+    while (id && visible.has(id) && !placed.has(id) && !chain.has(id)) {
+      chain.add(id);
+      id = local.get(id)?.parentThreadId ?? null;
+    }
+    let siblings = (id && placed.get(id)?.children) || roots;
+    for (const ancestor of Array.from(chain).reverse()) {
+      const branch: ThreadBranch = {
+        key: section + "/thread:" + ancestor,
+        thread: visible.get(ancestor)!,
+        contextOnly: !local.has(ancestor),
+        children: [],
+      };
+      placed.set(ancestor, branch);
+      siblings.push(branch);
+      siblings = branch.children;
+    }
+  }
+  return roots;
 }
 
 const UNGROUPED = "ungrouped";
@@ -30,6 +72,7 @@ export function buildSidebar(
   search: string,
 ) {
   const visible = threads.filter((t) => !t.isHidden && !t.isArchived);
+  const byId = new Map(visible.map((t) => [t.id, t]));
   const names = new Map<string, string>();
   const assignment = new Map<string, string>();
   if (board) {
@@ -70,13 +113,15 @@ export function buildSidebar(
         const key = keyOf(thread);
         let group = workstreams.get(key);
         if (!group) {
-          group = { key: lane.id + "/" + key, name: names.get(key)!, threads: [] };
+          group = { key: lane.id + "/" + key, name: names.get(key)!, threads: [], roots: [] };
           workstreams.set(key, group);
         }
         group.threads.push(thread);
       }
     }
-    lanes.push({ lane, threads: list, workstreams: Array.from(workstreams.values()) });
+    for (const group of workstreams.values()) group.roots = threadTree(group.key, group.threads, byId);
+    const roots = workstreams.size ? [] : threadTree(lane.id, list, byId);
+    lanes.push({ lane, threads: list, workstreams: Array.from(workstreams.values()), roots });
   }
   return { lanes, options, scope, total: matching.length };
 }
