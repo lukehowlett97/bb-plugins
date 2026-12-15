@@ -1,0 +1,486 @@
+/* Hallmark · checked: 2026-12-15 · genre: modern-minimal (inferred) · shape: app screen
+ * finish-review: in-thread · Narrow labels and truncated thread titles corrected.
+ * built: the project · redesign: polish · theme: BB active palette · v2.0.0 */
+
+:root[data-bb-mobile-fit] {
+  --mf-hit: 44px;
+  --mf-icon: 20px;
+  --mf-gap: 4px;
+  --mf-inset: 8px;
+  --mf-ink: var(--foreground);
+  --mf-quiet: color-mix(in oklch, var(--ink) 74%, var(--canvas));
+  --mf-edge: color-mix(in oklch, var(--ink) 51%, var(--canvas));
+  --mf-focus: color-mix(in oklch, var(--primary) 72%, var(--ink));
+  --mf-selected: color-mix(in oklab, var(--primary) 16%, transparent);
+  --mf-button: color-mix(in oklab, var(--ink) 7%, transparent);
+  --mf-press: color-mix(in oklab, var(--ink) 15%, transparent);
+}
+
+html[data-bb-mobile-fit],
+html[data-bb-mobile-fit] body {
+  overflow-x: clip;
+}
+
+[data-bb-mobile-fit] {
+  /* Keep BB's rail width and header height. Only the buttons grow. */
+  :is([data-testid="app-nav-rail"], [data-testid="app-sidebar-top-reserve-row"]) button,
+  [data-sidebar="trigger"],
+  [data-thread-header-pane-actions] button,
+  [data-testid="app-page-header-content-row"] button[aria-label="Thread actions"],
+  [data-thread-header-workflow-actions] [aria-label="Open agent graph"],
+  [data-pane-content] > div > button[aria-label^="Show right panel"],
+  .chat-prompt-box button[aria-label="Scroll to latest event"] {
+    min-width: var(--mf-hit);
+    min-height: var(--mf-hit);
+  }
+
+  [data-testid="app-nav-rail"] > div {
+    gap: var(--mf-gap);
+  }
+
+  [data-sidebar="trigger"] { margin-inline: calc(-1 * var(--mf-gap)); }
+  [data-pane-content] > div > button[aria-label^="Show right panel"] {
+    margin: calc(-1 * var(--mf-gap));
+  }
+  [data-thread-header-pane-actions] { margin-inline-start: 0; }
+
+  [data-thread-header-workflow-actions] [aria-label="Open agent graph"] svg {
+    width: var(--mf-icon);
+    height: var(--mf-icon);
+  }
+
+  [data-testid="app-page-header-content-row"] :is([data-thread-header-pane-actions], [data-thread-header-workflow-actions]) button,
+  [data-pane-content] button[aria-label^="Show right panel"] {
+    color: var(--mf-quiet);
+  }
+
+  [data-bb-plugin="thread-lanes"] {
+    .tl-lane-head, .tl-row {
+      min-height: var(--mf-hit);
+      font-size: var(--text-xs);
+    }
+    .tl-lane-head {
+      color: var(--mf-quiet);
+      text-transform: none;
+      letter-spacing: normal;
+      margin-top: 0;
+      padding-block: var(--mf-gap);
+    }
+    .tl-count, .tl-time { font-size: 0.8125rem; }
+    .tl-title {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-height: 1.3;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+    .tl-title > span { white-space: normal; }
+    .tl-row[aria-current="page"] {
+      color: var(--mf-ink);
+      background-color: var(--mf-selected);
+      box-shadow: inset 0 0 0 1px var(--mf-selected);
+    }
+    .tl-time { color: var(--mf-quiet); }
+  }
+
+  /* Keep the single-line composer and the expanded toolbar aligned. */
+  [data-promptbox] {
+    border-color: var(--mf-edge);
+    &:has([data-promptbox-editor-content] :focus) {
+      border-color: var(--mf-focus);
+      box-shadow: 0 0 0 1px var(--mf-focus);
+    }
+    [data-promptbox-editor-content] [contenteditable] {
+      font-size: max(16px, var(--text-base));
+      caret-color: var(--mf-focus);
+    }
+    [data-promptbox-editor-content] .is-editor-empty::before {
+      color: var(--mf-quiet);
+      opacity: 1;
+    }
+    [data-promptbox-standard-actions] button:not([aria-hidden="true"]) {
+      min-height: var(--mf-hit);
+      min-width: var(--mf-hit);
+      transition-property: background-color, color;
+    }
+    [data-promptbox-standard-actions] button[aria-haspopup="menu"],
+    [data-promptbox-standard-actions] button[aria-haspopup="dialog"] {
+      color: var(--mf-ink);
+      background-color: var(--mf-button);
+    }
+    [data-promptbox-standard-actions] button[aria-haspopup="dialog"] {
+      padding-inline: var(--mf-inset);
+    }
+    [data-promptbox-standard-actions] button:not([aria-haspopup="dialog"], [aria-label="Stop run"]) [data-icon-root] {
+      width: var(--mf-icon);
+      height: var(--mf-icon);
+    }
+    [data-promptbox-submit-action][type="submit"]:enabled {
+      background-color: var(--primary);
+      color: var(--primary-foreground);
+    }
+    [data-promptbox-submit-action][aria-label="Stop run"] {
+      color: var(--destructive-text);
+      background-color: color-mix(in oklab, var(--destructive) 12%, transparent);
+    }
+    &[data-promptbox-compact] [data-promptbox-action-row] {
+      padding-inline-end: var(--mf-gap);
+    }
+  }
+
+  [data-follow-up-composer-footer] button[aria-label^="Context window"] {
+    margin-inline: 0;
+  }
+
+  @media (max-width: 345px) {
+    [data-promptbox] [data-promptbox-standard-actions] button[aria-haspopup="dialog"] {
+      padding-inline: var(--mf-gap);
+    }
+  }
+
+  [data-timeline-row-id] [class~="group/timeline-row"] > button[aria-expanded] {
+    min-height: var(--mf-hit);
+    color: var(--mf-quiet);
+    border-radius: var(--radius-md);
+    & .opacity-40 { opacity: 1; }
+    &:active { background-color: var(--mf-press); }
+    &:focus-visible {
+      outline: 2px solid var(--mf-focus);
+      outline-offset: -2px;
+    }
+  }
+
+  [data-timeline-row-id] :is(button[aria-label="Copy message"], button[aria-label="Edit message"], button[aria-label="Message actions"], button[aria-label="Reply in side chat"]) {
+    width: var(--mf-hit);
+    height: var(--mf-hit);
+    color: var(--mf-quiet);
+  }
+
+  [data-persistent-drawer-content][data-bb-plugin="bb--composer"] {
+    :is(button[role="menuitem"], button[role="menuitemradio"], button[role="option"]) {
+      min-height: var(--mf-hit);
+      font-size: var(--text-sm);
+    }
+    input[role="combobox"] {
+      min-height: var(--mf-hit);
+      font-size: max(16px, var(--text-base));
+    }
+    [role="group"][aria-label="Providers"] {
+      overflow-x: auto;
+      padding-block-start: 0;
+      & > button {
+        flex-shrink: 0;
+        min-width: var(--mf-hit);
+        min-height: var(--mf-hit);
+      }
+    }
+
+    /* A short viewport must leave both the model list and lower actions reachable. */
+    div:has(> [role="listbox"][aria-label="Models"]) {
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+      & > [role="listbox"] {
+        min-height: 7.5rem;
+        overscroll-behavior-y: auto;
+      }
+      & > div:has(> [aria-label="Reasoning"]) { padding-block: var(--mf-gap); }
+      & > div:has(> [aria-label="Reasoning"]) > :first-child { margin-bottom: var(--mf-gap); }
+      & > div:not([role="listbox"]):has(> button, > div > button[role="switch"]) {
+        padding-block: 0;
+      }
+      & > div > button:not([role="switch"]) { min-height: var(--mf-hit); }
+      div:has(> button[role="switch"]) { min-height: var(--mf-hit); }
+      button[role="switch"] {
+        position: relative;
+        &::after {
+          content: "";
+          position: absolute;
+          inset: 50% auto auto 50%;
+          width: var(--mf-hit);
+          height: var(--mf-hit);
+          transform: translate(-50%, -50%);
+        }
+      }
+    }
+
+    [role="radiogroup"][aria-label="Reasoning"] {
+      flex-wrap: wrap;
+      & > [role="radio"] {
+        min-height: var(--mf-hit);
+        min-width: var(--mf-hit);
+        flex: 1 0 max-content;
+        padding-inline: var(--mf-inset);
+        background-color: var(--mf-button);
+        font-size: var(--text-xs);
+        border-radius: var(--radius-md);
+      }
+      /* BB supplies two copies of Medium and Extra High for narrow screens.
+         Use the full label even when the host hides both copies. */
+      & > :is([aria-label="Medium"], [aria-label="Extra High"]) > span:first-child { display: inline; }
+      & > :is([aria-label="Medium"], [aria-label="Extra High"]) > span + span { display: none; }
+      @media (max-width: 520px) {
+        &:has(> :nth-child(7)) > [role="radio"] {
+          flex-basis: 22%;
+          min-width: max-content;
+          padding-inline: var(--mf-gap);
+        }
+        &:has(> :nth-child(5)):not(:has(> :nth-child(7))) > [role="radio"] {
+          flex-basis: 30%;
+          min-width: max-content;
+        }
+      }
+      & > [role="radio"][aria-checked="true"] {
+        background-color: var(--mf-selected);
+        color: var(--mf-ink);
+        box-shadow: inset 0 0 0 1px var(--mf-focus);
+        font-weight: 600;
+      }
+    }
+  }
+
+  /* Recent rows are measured as 60px by BB. Leave the metadata line in place. */
+  [data-root-compose-mobile-recents] {
+    h2 { color: var(--mf-quiet); }
+    a > span:has(.bb-thread-title) {
+      .bb-thread-title > .truncate:only-child {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow-wrap: anywhere;
+        white-space: normal;
+        font-size: 0.9375rem;
+        line-height: 1.2;
+      }
+      & > span[title] {
+        font-size: 0.8125rem;
+        line-height: 1rem;
+        color: var(--mf-quiet);
+      }
+    }
+    a:active { background-color: var(--mf-press); }
+  }
+
+  [data-testid="root-compose-compact-fade"] [data-overflow-fade="above"] {
+    height: 32px;
+    top: -32px;
+  }
+
+  /* BB's own thread and message menus use a scrollable bottom drawer. */
+  [data-persistent-drawer-content]:not([data-bb-plugin]) button:is([role="menuitem"], [role="menuitemradio"]) {
+    min-height: var(--mf-hit);
+    padding-inline: 12px;
+    border-radius: var(--radius-md);
+    gap: 12px;
+    font-size: var(--text-sm);
+    &.text-destructive {
+      margin-block-start: var(--mf-gap);
+      color: var(--destructive-text);
+      background-color: color-mix(in oklab, var(--destructive) 8%, transparent);
+    }
+  }
+  @media (max-height: 620px) {
+    [data-persistent-drawer-content]:not([data-bb-plugin]) > div:has(> button[role="menuitem"]) {
+      row-gap: 0;
+      overscroll-behavior-y: contain;
+    }
+  }
+
+  /* The pager measures its buttons. Give the title the space used by the two
+     disabled arrows when only one tab is open. Keep both arrows for paging. */
+  [data-testid="thread-secondary-panel-top-chrome"]:has([data-testid="mobile-panel-tab-pager"]) {
+    --mf-tab-hit: var(--mf-hit);
+    padding-inline: var(--mf-inset);
+    gap: var(--mf-gap);
+    [data-testid="mobile-panel-tab-pager"] { gap: var(--mf-gap); }
+    :is(button, [data-tab-pill]) { min-height: var(--mf-hit); }
+    button:not([data-panel-tab-measure] button),
+    [data-tab-pill-close] { min-width: var(--mf-tab-hit); }
+    [data-panel-tab-measure] button:has(+ [data-tab-pill-close]) {
+      padding-inline-start: var(--mf-tab-hit);
+    }
+    &:has([data-panel-tab-measure]:only-child) button:disabled:is([aria-label="Previous tab"], [aria-label="Next tab"]) {
+      display: none;
+    }
+
+    @media (max-width: 415px) {
+      padding-inline: var(--mf-gap);
+      &, [data-testid="mobile-panel-tab-pager"], [data-testid="mobile-panel-tab-pager"] > :first-child { gap: 0; }
+      &:has([data-panel-tab-measure] + [data-panel-tab-measure]) {
+        --mf-tab-hit: clamp(36px, 10.5vw, var(--mf-hit));
+      }
+    }
+  }
+
+  /* A separate hit area for starting an action and dragging its handle. */
+  [data-panel-new-tab-page] {
+    input {
+      min-height: var(--mf-hit);
+      font-size: max(16px, var(--text-base));
+    }
+    [data-panel-new-tab-item] { min-height: var(--mf-hit); }
+    [data-testid="new-tab-actions"] {
+      div:has(> [data-panel-new-tab-item]) {
+        padding-block: 0;
+        padding-inline-end: 0;
+        border-radius: var(--radius-md);
+        &:has(> button:active) { background-color: var(--mf-press); }
+      }
+      button[aria-roledescription="sortable"] {
+        min-width: var(--mf-hit);
+        min-height: var(--mf-hit);
+      }
+    }
+  }
+
+  /* Align the icon at the end of each file row, separate from the file name. */
+  [data-info-section]:has(:is([aria-label="Search files"], [aria-label="Open file in tab"])) {
+    & > div:first-child {
+      gap: var(--mf-inset);
+      :is(input, button) { min-height: var(--mf-hit); margin-block: 0; }
+      button[aria-label] { min-width: var(--mf-hit); }
+      input {
+        font-size: max(16px, var(--text-base));
+        border-radius: var(--radius-md);
+        background: var(--mf-button);
+        &:focus { outline: 2px solid var(--mf-focus); outline-offset: -2px; }
+      }
+      &:has(input) > :first-child {
+        max-width: 42%;
+        h3 button > .truncate { white-space: normal; text-align: start; }
+      }
+    }
+    li:has(> span > button[title]), li > button[aria-expanded] {
+      min-height: var(--mf-hit);
+      &:active { background-color: var(--mf-press); }
+    }
+    li > span:has(> button[title]) { padding-inline-end: 0; }
+    li button[title] {
+      min-height: var(--mf-hit);
+      flex: 1;
+      font-size: var(--text-xs);
+    }
+    button[aria-label="Open file in tab"] {
+      width: var(--mf-hit);
+      height: var(--mf-hit);
+      color: var(--mf-quiet);
+    }
+    button[aria-label] [data-icon-root] { width: 16px; height: 16px; }
+  }
+
+  :is([data-testid="app-nav-rail"], [data-testid="app-sidebar-top-reserve-row"],
+      [data-testid="app-page-header-content-row"], [data-bb-plugin="thread-lanes"],
+      [data-app-composer], [data-root-compose-mobile-recents], [data-panel-new-tab-page],
+      [data-testid="mobile-panel-tab-pager"],
+      [data-persistent-drawer-content][data-bb-plugin="bb--composer"])
+      :is(button, a, input, [role="menuitem"]),
+  [data-sidebar="trigger"],
+  .chat-prompt-box button[aria-label="Scroll to latest event"],
+  [data-timeline-row-id] button[aria-label="Copy message"],
+  [data-timeline-row-id] button[aria-label="Edit message"],
+  [data-timeline-row-id] button[aria-label="Message actions"],
+  [data-timeline-row-id] button[aria-label="Reply in side chat"] {
+    &:focus-visible {
+      outline: 2px solid var(--mf-focus);
+      outline-offset: -2px;
+      transition: none;
+    }
+    &:is(:disabled, [aria-disabled="true"]) {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    &:not(:disabled, [aria-disabled="true"]):active {
+      background-image: linear-gradient(var(--mf-press), var(--mf-press));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tl-chev, [data-promptbox-standard-actions] button {
+      transition: none;
+    }
+  }
+}
+
+/* Command output in the timeline is already HTML. */
+[data-bb-mobile-fit] [data-timeline-row-id] :is(
+  .font-mono > .whitespace-pre-wrap, [data-detail-scroll-area].whitespace-pre, pre, code
+) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* These controls also work with the phone turned sideways. The trigger is
+   only mounted inside BB's touch keyboard, alongside Paste. */
+[data-terminal-mobile-controls] [aria-label="Paste"]:has(+ [data-mf-select-terminal]) {
+  min-width: 44px;
+}
+[data-terminal-mobile-controls] [data-mf-select-terminal] {
+  min-width: clamp(56px, 16vw, 64px);
+  min-height: 44px;
+  color: var(--foreground);
+  background-color: var(--state-hover);
+}
+
+dialog[data-mf-terminal-output] {
+  width: min(36rem, 100% - 24px);
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  background: var(--popover);
+  color: var(--foreground);
+  &[open] { display: flex; flex-direction: column; }
+  &::backdrop { background: color-mix(in oklab, var(--ink) 32%, transparent); }
+  h2 { text-wrap: balance; font-size: 16px; font-weight: 600; }
+  p { margin-top: 2px; font-size: 14px; color: var(--muted-foreground); }
+  textarea {
+    margin-top: 12px;
+    width: 100%;
+    height: min(60dvh, 30rem);
+    min-height: 3rem;
+    resize: none;
+    overscroll-behavior: contain;
+    padding: 12px;
+    background: var(--sidebar);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: var(--font-mono);
+    font-size: 16px;
+    line-height: 1.45;
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+  footer { display: flex; gap: 8px; margin-top: 12px; }
+  button {
+    flex: 1;
+    min-height: 44px;
+    border-radius: 10px;
+    background: var(--secondary);
+    color: var(--secondary-foreground);
+    font-size: 15px;
+    font-weight: 500;
+    touch-action: manipulation;
+    &:last-child:not(:only-child) { background: var(--primary); color: var(--primary-foreground); }
+    &:active { opacity: 0.8; }
+  }
+  :is(button, textarea):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+}
+
+/* Android Home Screen mode. BB normally reserves three lines for the editor
+   with inline styles. On a short keyboard viewport, let a draft grow from
+   one line while preserving BB's available-height cap and scroll container. */
+@media (max-height: 560px) {
+  [data-mf-android-app] [data-follow-up-composer-expanded] [data-promptbox]:focus-within {
+    [data-promptbox-editor-scroll] {
+      --mf-editor-floor: var(--mf-hit);
+      min-height: min(var(--mf-editor-floor), var(--composer-editor-available-height, 100dvh)) !important;
+      &:has(.is-editor-empty) { --mf-editor-floor: 76px; }
+      @media (max-width: 359px) {
+        &:has(.is-editor-empty) { --mf-editor-floor: 100px; }
+      }
+    }
+  }
+}

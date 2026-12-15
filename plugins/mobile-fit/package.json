@@ -1,0 +1,36 @@
+{
+  "name": "bb-plugin-mobile-fit",
+  "version": "0.4.0",
+  "type": "module",
+  "keywords": [
+    "bb-plugin"
+  ],
+  "engines": {
+    "bb": ">=0.52",
+    "bbPluginSdk": ">=0.6.255"
+  },
+  "bb": {
+    "name": "Mobile Fit",
+    "description": "Larger touch controls and clearer focus feedback on phones. Keeps BB’s layout and active theme.",
+    "branding": {
+      "icon": "Smartphone"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx",
+    "skills": []
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.255",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "playwright": "1.66.0",
+    "typescript": "^5.7.0"
+  },
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "bb plugin build",
+    "test": "node --test test/*.test.mjs"
+  }
+}

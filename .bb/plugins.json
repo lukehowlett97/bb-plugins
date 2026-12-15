@@ -12,6 +12,7 @@
     { "name": "run-in-terminal", "source": "./plugins/run-in-terminal" },
     { "name": "bb-setups", "source": "./plugins/bb-setups" },
     { "name": "thread-lanes", "source": "./plugins/thread-lanes" },
-    { "name": "shortcuts-rail", "source": "./plugins/shortcuts-rail" }
+    { "name": "shortcuts-rail", "source": "./plugins/shortcuts-rail" },
+    { "name": "mobile-fit", "source": "./plugins/mobile-fit" }
   ]
 }
