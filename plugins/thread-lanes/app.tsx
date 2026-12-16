@@ -221,7 +221,7 @@ function ThreadRow({
               aria-label={`${label} · ${thread.displayTitle}`}
               checked={done}
               disabled={actions.pending.has(thread.id)}
-              onChange={(event) => void actions.activate(event, thread.id, () => actions.toggleDone(thread))}
+              onChange={(event) => void actions.activate(event, thread.id, () => actions.toggleDone(thread.id))}
             />
             <svg viewBox="0 0 14 14" aria-hidden="true">
               <path d="m2.4 7.2 3 3 6-6.5" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
@@ -233,6 +233,17 @@ function ThreadRow({
   );
 }
 
+function doneAction(id: string, marks: Marks, actions: ReturnType<typeof useBoardMarkActions>) {
+  if (!marks.canDone) return null;
+  const done = marks.done.has(id);
+  return {
+    label: done ? "Mark not done" : "Mark done",
+    icon: done ? "RotateCcw" : "CircleCheck",
+    disabled: actions.pending.has(id),
+    run: () => actions.toggleDone(id),
+  };
+}
+
 /** Park / Done entries for a row's right-click menu, written to the Focus Board. */
 function markMenu(
   thread: PluginSidebarThread,
@@ -240,7 +251,6 @@ function markMenu(
   actions: MarkActions,
 ): PluginThreadActionsInlineItem[] {
   const parked = marks.parked.has(thread.id);
-  const done = marks.done.has(thread.id);
   const items: PluginThreadActionsInlineItem[] = [];
   if (actions.pending.has(thread.id)) return items;
   if (marks.canPark) {
@@ -254,15 +264,12 @@ function markMenu(
       },
     });
   }
-  if (marks.canDone) {
+  const action = doneAction(thread.id, marks, actions);
+  if (action) {
     items.push({
       key: "thread-lanes/done",
       group: ACTION_GROUPS.state,
-      action: {
-        label: done ? "Mark not done" : "Mark done",
-        icon: done ? "Undo2" : "CircleCheck",
-        run: () => actions.toggleDone(thread),
-      },
+      action,
     });
   }
   return items;
@@ -344,7 +351,7 @@ function Lane({
   );
 }
 
-function UndoNotice({ actions }: { actions: MarkActions }) {
+function UndoNotice({ actions, title }: { actions: MarkActions; title?: string }) {
   const { change, setLast } = actions;
   const [focused, setFocused] = useState(false);
   useEffect(() => {
@@ -355,8 +362,8 @@ function UndoNotice({ actions }: { actions: MarkActions }) {
   if (!change) return null;
   return (
     <div className="tl-notice" role="status">
-      <span className="tl-title" title={change.title}>
-        {change.done ? "Marked done" : "Done cleared"} · {change.title}
+      <span className="tl-title" title={title}>
+        {change.done ? "Marked done" : "Done cleared"}{title && ` · ${title}`}
       </span>
       <button
         type="button"
@@ -441,12 +448,28 @@ function LanesList({ activeThreadId, onNavigate }: PluginThreadListProps) {
           setFilter(""); setSearch(null);
         }}>Show all threads</button></> : "No threads"}
       </div>}
-      {actions.change && <UndoNotice actions={actions} />}
+      {actions.change && <UndoNotice actions={actions}
+        title={threads.find((t) => t.id === actions.change?.id)?.displayTitle} />}
     </div>
   );
 }
 
 export default definePluginApp((app) => {
+  app.slots.experimental_threadAction({
+    id: "done",
+    title: "Mark done",
+    icon: "CircleCheck",
+    group: ACTION_GROUPS.state,
+    placement: "header",
+    useData() {
+      const marks = useBoardMarks();
+      return { marks, actions: useBoardMarkActions(marks) };
+    },
+    item({ thread, data }) {
+      if (thread.isHidden || thread.archivedAt != null) return null;
+      return doneAction(thread.id, data.marks, data.actions);
+    },
+  });
   app.slots.experimental_threadList({
     id: "lanes",
     title: "Lanes",

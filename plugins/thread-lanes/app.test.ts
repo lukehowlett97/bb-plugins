@@ -4,6 +4,7 @@ import type { PluginSidebarThread, PluginThreadListProps } from "@get-bb/plugin-
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { fireEvent, waitFor, within } from "@testing-library/react";
 import { JSDOM } from "jsdom";
+import { createElement, Fragment } from "react";
 import { focusBoardContract } from "./board-marks.ts";
 import type { BoardGroups } from "./workstreams.ts";
 
@@ -13,9 +14,24 @@ after(() => window.close());
 
 const app = await loadPluginApp(() => import("./app.tsx"));
 
+// The SDK harness captures thread actions but doesn't render the host header.
+// Drive the registered hooks in the same query cache as the sidebar.
+function Header({ id }: { id: string }) {
+  const registration = app.threadActions.find((action) => action.placement === "header")!;
+  type Input = Parameters<typeof registration.item>[0];
+  const target = { id, archivedAt: null, isHidden: false } as Input["thread"];
+  const data = registration.useData!({ threadIds: [id], experimental_threads: [target] });
+  const action = registration.item({ thread: target, data } as Input);
+  return action && createElement("button", {
+    disabled: action.disabled,
+    onClick: () => void action.run({ requestRename: assert.fail }),
+  }, action.label);
+}
+
 function sidebar(t: TestContext, options: {
   threads?: PluginSidebarThread[];
   active?: string;
+  header?: string;
   collapsed?: string[];
   parked?: boolean;
   missingBoard?: boolean;
@@ -31,7 +47,12 @@ function sidebar(t: TestContext, options: {
     indicator: "none", status: id === "Working" ? "active" : "idle",
   } as PluginSidebarThread));
   const navigate = t.mock.fn();
-  const slot = renderSlot<PluginThreadListProps, typeof focusBoardContract>(app.threadLists[0], {
+  const list = app.threadLists[0];
+  const slot = renderSlot<PluginThreadListProps, typeof focusBoardContract>({
+    component: (props) => createElement(Fragment, null,
+      options.header && createElement(Header, { id: options.header }),
+      createElement(list.component, props)),
+  }, {
     activeThreadId: options.active ?? "First", activeProjectId: null, isCompactViewport: false,
     onNavigate: navigate, experimental_scrollElement: document.body,
   }, {
@@ -54,6 +75,45 @@ function sidebar(t: TestContext, options: {
   const writes = () => slot.inspection.rpcCalls.filter(({ method }) => method.endsWith("_set"));
   return { slot, navigate, lane, box, writes };
 }
+
+test("the header targets its own pane, shares sidebar state and restores Parked on Undo", async (t) => {
+  const { slot, lane, box, navigate, writes } = sidebar(t, { header: "Second", parked: true });
+  const mark = await slot.findByRole("button", { name: "Mark done" });
+  fireEvent.click(mark);
+  await slot.findByText("Marked done · Second");
+  assert.ok(slot.getByRole("button", { name: "Mark not done" }));
+  assert.equal(lane("Recent").getByRole("link").getAttribute("aria-current"), "page");
+  fireEvent.click(slot.getByRole("button", { name: "Undo" }));
+  await slot.findByRole("button", { name: "Mark done" });
+  assert.ok(lane("Parked").getByRole("checkbox", { checked: false }));
+  fireEvent.click(await box("Second"));
+  fireEvent.click(await slot.findByRole("button", { name: "Mark not done" }));
+  await slot.findByText("Done cleared · Second");
+  assert.equal(navigate.mock.callCount(), 0);
+  assert.deepEqual(writes(), [
+    { method: "done_set", input: { threadId: "Second", done: true } },
+    { method: "park_set", input: { threadId: "Second", parked: true } },
+    { method: "done_set", input: { threadId: "Second", done: true } },
+    { method: "done_set", input: { threadId: "Second", done: false } },
+  ]);
+});
+
+test("the header and checkbox share a pending write and both recover on failure", async (t) => {
+  let reject!: (error: Error) => void;
+  const request = new Promise<void>((_, fail) => { reject = fail; });
+  const { slot, box, writes } = sidebar(t, { header: "First", onSave: () => request });
+  fireEvent.click(await slot.findByRole("button", { name: "Mark done" }));
+  const pending = await slot.findByRole("button", { name: "Mark not done" });
+  assert.ok(pending.matches(":disabled"));
+  assert.ok((await box("First")).matches(":checked:disabled"));
+  assert.ok((await box("Working")).matches(":enabled"));
+  reject(new Error("Save refused"));
+  await waitFor(() => assert.equal(slot.inspection.experimental_errorToasts.length, 1));
+  assert.ok((await slot.findByRole("button", { name: "Mark done" })).matches(":enabled"));
+  assert.ok((await box("First")).matches(":enabled:not(:checked)"));
+  assert.equal(slot.queryByRole("button", { name: "Undo" }), null);
+  assert.equal(writes().length, 1);
+});
 
 test("check without navigating, keep Done collapsed and undo", async (t) => {
   const { slot, navigate, lane, box, writes } = sidebar(t);
@@ -120,9 +180,10 @@ test("a failed write rolls back just that row while another stays checked and wo
 });
 
 test("threads still open when the Focus Board is unavailable", async (t) => {
-  const { slot, navigate } = sidebar(t, { missingBoard: true });
+  const { slot, navigate } = sidebar(t, { missingBoard: true, header: "First" });
   await waitFor(() => assert.equal(slot.inspection.rpcCalls.length, 3));
   assert.equal(slot.queryByRole("checkbox"), null);
+  assert.equal(slot.queryByRole("button", { name: "Mark done" }), null);
   const link = slot.getByRole("link", { name: "Second" });
   link.addEventListener("click", (event) => event.preventDefault());
   fireEvent.click(link);
