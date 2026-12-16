@@ -1,4 +1,13 @@
 import { overviewStyles } from "./overview-styles.ts";
+export const laneColors = `
+:is(.tl-root, .tl-stacked, .tl-switch) [data-lane="working"] { --tl-tone: var(--dusk-working, var(--warning-text, light-dark(#965c00, #ffc124))); }
+:is(.tl-root, .tl-stacked, .tl-switch) [data-lane="attention"] { --tl-tone: var(--dusk-unread, var(--destructive-text, light-dark(#b6402c, #ff9b85))); }
+:is(.tl-root, .tl-stacked, .tl-switch) [data-lane="unread"] { --tl-tone: light-dark(#1d59b0, #87b6ff); }
+:is(.tl-root, .tl-stacked, .tl-switch) [data-lane="recent"] { --tl-tone: var(--dusk-recent, var(--timeline-accent, light-dark(#6750ab, #c2a2ff))); }
+:is(.tl-root, .tl-stacked, .tl-switch) [data-lane="today"] { --tl-tone: var(--dusk-today, var(--file-accent, light-dark(#12766f, #74d8cf))); }
+:is(.tl-root, .tl-stacked, .tl-switch) [data-lane="done"] { --tl-tone: var(--success-foreground, light-dark(#1f7352, #6fdeab)); }
+`;
+
 export const styles = `
 .tl-root { min-width: 0; padding: 4px 7px 12px; color: var(--foreground); font-size: 13px; }
 .tl-root button { background: none; border: 0; cursor: pointer; color: inherit; font: inherit; border-radius: 7px; }
@@ -18,12 +27,7 @@ export const styles = `
 }
 .tl-lane { padding: 4px 0; --tl-tone: var(--muted-foreground); }
 .tl-lane + .tl-lane { border-top: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent); }
-.tl-root [data-lane="working"] { --tl-tone: var(--dusk-working, var(--warning-text, light-dark(#965c00, #ffc124))); }
-.tl-root [data-lane="attention"] { --tl-tone: var(--dusk-unread, var(--destructive-text, light-dark(#b6402c, #ff9b85))); }
-.tl-root [data-lane="unread"] { --tl-tone: light-dark(#1d59b0, #87b6ff); }
-.tl-root [data-lane="recent"] { --tl-tone: var(--dusk-recent, var(--timeline-accent, light-dark(#6750ab, #c2a2ff))); }
-.tl-root [data-lane="today"] { --tl-tone: var(--dusk-today, var(--file-accent, light-dark(#12766f, #74d8cf))); }
-.tl-root [data-lane="done"] { --tl-tone: var(--success-foreground, light-dark(#1f7352, #6fdeab)); }
+${laneColors}
 .tl-root .tl-head {
   display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 6px 2px 4px;
   min-height: 32px; text-align: left; font-size: 13.5px; font-weight: 600; color: var(--tl-tone);

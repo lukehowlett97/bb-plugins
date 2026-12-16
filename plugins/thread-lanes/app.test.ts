@@ -32,6 +32,7 @@ function sidebar(t: TestContext, options: {
   threads?: PluginSidebarThread[];
   active?: string;
   header?: string;
+  title?: string;
   collapsed?: string[];
   parked?: boolean;
   missingBoard?: boolean;
@@ -52,6 +53,9 @@ function sidebar(t: TestContext, options: {
   const slot = renderSlot<PluginThreadListProps, typeof focusBoardContract>({
     component: (props) => createElement(Fragment, null,
       options.header && createElement(Header, { id: options.header }),
+      options.title && createElement(app.threadHeaderTitles[0].component, {
+        threadId: options.title, projectId: "test", environment: null,
+      }),
       createElement(list.component, props)),
   }, {
     activeThreadId: options.active ?? "First", activeProjectId: null, isCompactViewport: false,
@@ -431,4 +435,102 @@ test("inboxes are off by default even when Chief is visible", async t => {
   await slot.findByRole("link", { name: "Chief of Staff" });
   assert.equal(fetch.mock.callCount(), 0);
   assert.equal(slot.container.querySelector(".tl-inbox"), null);
+});
+
+function example(id: string, fields: Partial<PluginSidebarThread> = {}): PluginSidebarThread {
+  return {
+    id, displayTitle: id, href: "/" + id, updatedAt: Date.now(),
+    indicator: "none", status: "idle", ...fields,
+  } as PluginSidebarThread;
+}
+
+test("Stacked follows its own pane and shared board marks, even when filtered out", async t => {
+  const { slot, writes } = sidebar(t, {
+    active: "First", title: "Second", header: "Second", parked: true,
+    groups: () => ({ groups: { g: { name: "Platform" } }, memberships: { Second: "g" } }),
+  });
+  const title = () => slot.getByRole("button", { name: /^Switch thread/ });
+  await waitFor(() => assert.match(title().textContent!, /SecondPlatformParked/));
+  fireEvent.click(slot.getByRole("button", { name: /Working · 1/ }));
+  assert.equal(slot.queryByRole("link", { name: "Second" }), null);
+  fireEvent.click(slot.getByRole("button", { name: "Mark done" }));
+  await waitFor(() => assert.match(title().textContent!, /SecondPlatformDone/));
+  fireEvent.click(slot.getByRole("button", { name: "Undo" }));
+  await waitFor(() => assert.match(title().textContent!, /SecondPlatformParked/));
+  assert.equal(writes().length, 2);
+});
+
+test("Stacked prioritises family across groups, excludes hidden and archived rows, and uses BB navigation", async t => {
+  const { slot, writes } = sidebar(t, {
+    title: "Child",
+    threads: [
+      example("Child", { parentThreadId: "Parent", hasPendingInteraction: true }),
+      example("Peer"), example("Other"), example("Parent", { updatedAt: 1 }),
+      example("Hidden", { isHidden: true, parentThreadId: "Child" }),
+      example("Archived", { isArchived: true }), example("Nested", { parentThreadId: "Child" }),
+    ],
+    groups: () => ({
+      groups: { g: { name: "Platform" }, h: { name: "Research" } },
+      memberships: { Child: "g", Peer: "g", Parent: "h", Hidden: "g", Other: "h" },
+    }),
+  });
+  const trigger = await slot.findByRole("button", { name: /Child · Platform › Parent · Needs you/ });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const menu = within(slot.getByRole("menu", { name: "Switch thread" }));
+  const items = menu.getAllByRole("menuitem");
+  assert.deepEqual(items.map(el => el.querySelector(".tl-switch-text > span")?.textContent),
+    ["Child", "Parent", "Nested", "Peer", "Other"]);
+  assert.equal(document.activeElement, items[0]);
+  fireEvent.keyDown(items[0], { key: "ArrowDown" });
+  assert.equal(document.activeElement, items[1]);
+  fireEvent.keyDown(items[1], { key: "Escape" });
+  assert.equal(document.activeElement, trigger);
+  assert.equal(slot.queryByRole("menu"), null);
+  fireEvent.click(trigger);
+  fireEvent.click(slot.getByRole("menuitem", { name: /Parent.*Research/ }));
+  assert.equal(slot.queryByRole("menu"), null);
+  assert.deepEqual(slot.inspection.navigateCalls.map(c => [c.method, "threadId" in c && c.threadId]), [["toThread", "Parent"]]);
+  assert.deepEqual(writes(), []);
+});
+
+test("Stacked works without Focus Board, bounds shortcuts and dismisses outside", async t => {
+  const { slot, writes } = sidebar(t, {
+    title: "Live", missingBoard: true,
+    threads: [example("Live", { status: "active", parentThreadId: "Secret" }),
+      example("Secret", { isHidden: true }), ...Array.from({ length: 15 }, (_, i) => example("Item " + i))],
+  });
+  const trigger = slot.getByRole("button", { name: /Switch thread · Live · Working/ });
+  assert.doesNotMatch(trigger.textContent!, /Secret|Ungrouped/);
+  fireEvent.click(trigger);
+  assert.equal(slot.getAllByRole("menuitem").length, 7);
+  fireEvent.pointerDown(document.body);
+  assert.equal(slot.queryByRole("menu"), null);
+  assert.deepEqual(slot.inspection.navigateCalls, []);
+  assert.deepEqual(writes(), []);
+});
+
+test("Stacked uses the host title when an archived pane has no sidebar row", async t => {
+  const slot = renderSlot(app.threadHeaderTitles[0], {
+    threadId: "archive", projectId: "p", environment: null,
+  }, {
+    sidebarThreads: { threads: [] },
+    threads: {
+      archive: {
+        status: "ready",
+        thread: { id: "archive", title: "Old title", titleFallback: null } as import("@get-bb/plugin-sdk/app").ExperimentalThread,
+      },
+    },
+  });
+  t.after(() => slot.lifecycle.unmount());
+  assert.ok(slot.getByText("Old title"));
+  assert.equal(slot.queryByRole("button"), null);
+});
+
+test("the header times the active turn independently of sidebar activity", async t => {
+  const { slot } = sidebar(t, {
+    title: "Live", threads: [example("Live", { status: "active", updatedAt: Date.now() - 3_600_000,
+      experimental_statusChangedAt: Date.now() - 10_000 })],
+  });
+  const title = slot.getByRole("button", { name: /^Switch thread/ });
+  assert.match(title.textContent!, /Working1\ds/);
 });

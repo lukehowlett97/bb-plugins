@@ -22,18 +22,11 @@ import { buildSidebar, type LaneRows, type ThreadBranch } from "./workstreams.ts
 import { LaneIcon } from "./icons.tsx";
 import { Overview } from "./overview.tsx";
 import { Chief } from "./chief.tsx";
+import { StackedTitle } from "./stacked-title.tsx";
+import { useNow } from "./use-now.ts";
 import { styles } from "./styles.ts";
 
 const COLLAPSE_KEY = "thread-lanes:collapsed";
-
-function useNow(intervalMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
-  return now;
-}
 
 function readCollapsed(): Record<string, boolean> {
   try {
@@ -436,6 +429,7 @@ function LanesList({ activeThreadId, onNavigate }: PluginThreadListProps) {
 }
 
 export default definePluginApp((app) => {
+  app.slots.experimental_threadHeaderTitle({ id: "stacked", component: StackedTitle });
   app.slots.experimental_threadAction({
     id: "done",
     title: "Mark done",

@@ -6,6 +6,13 @@ export interface BoardGroups {
   memberships: Record<string, string>;
 }
 
+export function workstreamOf(board: BoardGroups | undefined, threadId: string) {
+  const id = board?.memberships[threadId];
+  if (!board || !id || !Object.hasOwn(board.groups, id)) return;
+  const name = board.groups[id].name.trim();
+  return name ? { id, name } : undefined;
+}
+
 export interface WorkstreamRows {
   key: string;
   name: string;
@@ -79,11 +86,10 @@ export function buildSidebar(
   const assignment = new Map<string, string>();
   if (board) {
     for (const t of ordinary) {
-      const id = board.memberships[t.id];
-      const name = id && Object.hasOwn(board.groups, id) && board.groups[id].name.trim();
-      if (name) {
-        const key = "group:" + id;
-        names.set(key, name);
+      const stream = workstreamOf(board, t.id);
+      if (stream) {
+        const key = "group:" + stream.id;
+        names.set(key, stream.name);
         assignment.set(t.id, key);
       }
     }

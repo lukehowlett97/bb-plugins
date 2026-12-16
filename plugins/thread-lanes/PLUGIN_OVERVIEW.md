@@ -1,3 +1,9 @@
+## Stacked title
+
+The thread title shows the workstream, parent and activity in each pane. Select the title to jump to a parent, a child or a recent thread, even when the sidebar is filtered. Use the arrow keys to move, Enter to open and Escape to close. On narrow screens, the title takes priority over the icon and time.
+
+Workstreams, Done and Parked use Focus Board. Without it you can still see activity and switch threads. To rename, use the Thread actions menu beside the title. To restore the standard title, choose the built-in thread header title in Settings → Appearance.
+
 ## Sidebar
 
 Choose Lanes in Settings → Appearance → Sidebar. The thread total excludes pinned threads, which stay above the overview. Choose a status to filter the list. Choose it again to clear it. Fold the total to keep the priority counts in view.
