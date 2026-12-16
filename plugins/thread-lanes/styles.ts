@@ -84,7 +84,6 @@ export const styles = `
 .tl-source[aria-expanded=true]::before, .tl-row:has(.tl-branch-toggle[aria-expanded=true]) .tl-glyph::after {
   left: 13px; top: calc(50% + 8px); bottom: 0;
 }
-.tl-children .tl-row:has([aria-current="page"])::before { left: 0; }
 .tl-root .tl-source .tl-title, .tl-children .tl-title, .tl-row:has(.tl-branch-toggle) .tl-title {
   white-space: normal; overflow-wrap: anywhere; line-height: 1.3;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
@@ -96,20 +95,11 @@ export const styles = `
   font-size: 13px;
 }
 .tl-row:hover { background: var(--sidebar-accent, var(--accent)); }
-.tl-row:has([aria-current="page"]) {
-  position: relative; background: color-mix(in srgb, var(--primary) 13%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 12%, transparent);
-}
-.tl-row:has([aria-current="page"])::before {
-  content: ""; position: absolute; width: 3px; left: -7px; top: 20%; bottom: 20%;
-  background: var(--primary); border-radius: 3px;
-}
 .tl-link {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 2px 4px 5px;
   border-radius: inherit; color: inherit; text-decoration: none;
 }
 .tl-link:only-child { padding-right: 8px; }
-.tl-link[aria-current="page"] { font-weight: 500; }
 .tl-row > .tl-time { align-self: center; padding-right: 2px; }
 .tl-glyph { width: 16px; flex: none; display: inline-flex; justify-content: center; }
 .tl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -132,6 +122,21 @@ export const styles = `
 .tl-check input:focus-visible + svg { outline: 2px solid var(--ring); outline-offset: 2px; }
 .tl-check input:disabled { cursor: progress; }
 .tl-check input:disabled + svg { opacity: 0.6; }
+/* Selection follows navigation. Keep the status glyph on its usual surface. */
+.tl-row:has(> .tl-link[aria-current="page"]) {
+  background: var(--primary); color: var(--primary-foreground);
+  --tl-guide: color-mix(in srgb, currentColor 48%, transparent);
+  --tl-branch: currentColor;
+  --ring: currentColor;
+  & .tl-title { color: inherit; font-weight: 650; }
+  & .tl-time { color: inherit; }
+  & .tl-glyph {
+    background: var(--sidebar, var(--background)); color: var(--foreground);
+    padding-block: 1px; border-radius: 50%;
+  }
+  & .tl-check input:not(:checked) + svg { border-color: color-mix(in srgb, currentColor 65%, transparent); }
+  & .tl-link:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+}
 @media (hover:hover) {
   .tl-check input:hover:not(:checked) + svg {
     border-color: var(--success); background: color-mix(in srgb, var(--success) 13%, transparent);
@@ -147,6 +152,7 @@ export const styles = `
   .tl-root .tl-source { min-height: 38px; }
 }
 @media (forced-colors:active) {
+  .tl-row:has(> .tl-link[aria-current="page"]) { outline: 2px solid Highlight; outline-offset: -2px; }
   .tl-check svg { border-color: ButtonText; }
   .tl-check input:checked + svg { stroke: ButtonText; }
 }
