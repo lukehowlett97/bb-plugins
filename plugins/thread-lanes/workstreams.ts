@@ -1,5 +1,5 @@
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
-import { buildLanes, LANES, type BoardMarks, type LaneDef } from "./lanes.ts";
+import { buildLanes, LANES, laneOf, type BoardMarks, type LaneDef } from "./lanes.ts";
 
 export interface BoardGroups {
   groups: Record<string, { name: string }>;
@@ -73,10 +73,12 @@ export function buildSidebar(
 ) {
   const visible = threads.filter((t) => !t.isHidden && !t.isArchived);
   const byId = new Map(visible.map((t) => [t.id, t]));
+  const chief = visible.find(t => t.isPinned && /^chief of staff$/i.test(t.displayTitle.trim()));
+  const ordinary = visible.filter(t => t !== chief);
   const names = new Map<string, string>();
   const assignment = new Map<string, string>();
   if (board) {
-    for (const t of visible) {
+    for (const t of ordinary) {
       const id = board.memberships[t.id];
       const name = id && Object.hasOwn(board.groups, id) && board.groups[id].name.trim();
       if (name) {
@@ -89,14 +91,30 @@ export function buildSidebar(
   // No board (or no assigned threads) leaves the ordinary flat lanes intact.
   const nested = names.size > 0;
   const options = Array.from(names).sort((a, b) => a[1].localeCompare(b[1]));
-  if (nested && assignment.size < visible.length) {
+  if (nested && assignment.size < ordinary.length) {
     names.set(UNGROUPED, "Ungrouped");
     options.push([UNGROUPED, "Ungrouped"]);
   }
   const scope = names.has(filter) ? filter : "";
   const term = search.trim().toLowerCase();
   const keyOf = (t: PluginSidebarThread) => assignment.get(t.id) ?? UNGROUPED;
-  const matching = visible.filter((t) => {
+  // Keep global decisions and workstream shortcuts stable while filtering.
+  const activity = new Map<string, number>();
+  const decisions: { thread: PluginSidebarThread; group?: string }[] = [];
+  let allCount = 0;
+  for (const t of ordinary) {
+    if (t.isPinned) continue;
+    allCount++;
+    const lane = laneOf(t, now, marks);
+    const key = keyOf(t);
+    if (lane === "attention") decisions.push({ thread: t, group: names.get(key) });
+    if (key !== UNGROUPED && lane !== "earlier" && lane !== "parked" && lane !== "done") {
+      activity.set(key, Math.max(t.updatedAt, activity.get(key) ?? 0));
+    }
+  }
+  decisions.sort((a, b) => b.thread.updatedAt - a.thread.updatedAt);
+  const shortcuts = [...activity.keys()].sort((a, b) => activity.get(b)! - activity.get(a)!);
+  const matching = ordinary.filter((t) => {
     const key = keyOf(t);
     if (scope && scope !== key) return false;
     return !term || t.displayTitle.toLowerCase().includes(term) || names.get(key)?.toLowerCase().includes(term);
@@ -123,5 +141,7 @@ export function buildSidebar(
     const roots = workstreams.size ? [] : threadTree(lane.id, list, byId);
     lanes.push({ lane, threads: list, workstreams: Array.from(workstreams.values()), roots });
   }
-  return { lanes, options, scope, total: matching.length };
+  return { lanes, options, scope, total: matching.length, chief, decisions, shortcuts, allCount };
 }
+
+export type Sidebar = ReturnType<typeof buildSidebar>;

@@ -17,33 +17,14 @@ import {
   type PluginThreadListProps,
 } from "@get-bb/plugin-sdk/app";
 import { useBoardGroups, useBoardMarkActions, useBoardMarks } from "./board-marks.ts";
-import { relativeTime } from "./lanes.ts";
+import { relativeTime, type LaneId } from "./lanes.ts";
 import { buildSidebar, type LaneRows, type ThreadBranch } from "./workstreams.ts";
+import { LaneIcon } from "./icons.tsx";
+import { Overview } from "./overview.tsx";
+import { Chief } from "./chief.tsx";
 import { styles } from "./styles.ts";
 
 const COLLAPSE_KEY = "thread-lanes:collapsed";
-
-// BB's icon set varies by release. Draw the lane and fold glyphs that
-// otherwise resolve to the host's generic bolt on 0.52.
-const paths: Record<string, string> = {
-  Activity: "M3 12h4l3-8 4 16 3-8h4",
-  MessageCircleWarning: "M21 11a9 9 0 0 1-13 8l-5 2 1.6-5.1A9 9 0 1 1 21 11ZM12 7v5m0 3v.1",
-  History: "M4 11a8 8 0 1 1 2 7M4 5v6h6M12 8v5l3 2",
-  List: "M4 6h16M4 12h16M4 18h10",
-  Branch: "M6 8v8m0-3c7 0 12 0 12-5M3 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 19a3 3 0 1 0 6 0 3 3 0 1 0-6 0M15 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0",
-  ParkingSquare: "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM10 17V7h3a3 3 0 0 1 0 6h-3",
-  ChevronsUpDown: "m6 9 6-6 6 6M6 15l6 6 6-6",
-  ChevronsDownUp: "m6 3 6 6 6-6M6 21l6-6 6 6",
-};
-
-function LaneIcon({ name }: { name: string }) {
-  return paths[name] ? (
-    <svg className="tl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" aria-hidden>
-      <path d={paths[name]} />
-    </svg>
-  ) : <Icon name={name} className="tl-icon" aria-hidden />;
-}
 
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -78,11 +59,11 @@ function pathToThread(roots: ThreadBranch[], active: string): string[] | undefin
 
 // Filtered views start open. Navigating to a thread temporarily reveals its
 // path, but an explicit click can fold it again, including the active lane.
-function useFolds(lanes: LaneRows[], active: string | null, scope: string, term: string) {
+function useFolds(lanes: LaneRows[], active: string | null, scope: string, term: string, laneFilter: string) {
   const [saved, setSaved] = useState(readCollapsed);
   const [temporary, setTemporary] = useState<Record<string, boolean>>({});
   const [revealed, setRevealed] = useState<string[]>([]);
-  const filtered = !!(scope || term);
+  const filtered = !!(scope || term || laneFilter);
   const containsActive = (t: PluginSidebarThread) => t.id === active;
   const current = lanes.find((row) => row.threads.some(containsActive));
   const group = current?.workstreams.find((group) => group.threads.some(containsActive));
@@ -91,7 +72,7 @@ function useFolds(lanes: LaneRows[], active: string | null, scope: string, term:
   // Polling rebuilds the tree. Re-open only on navigation or a real path change.
   const pathKey = JSON.stringify(path);
 
-  useLayoutEffect(() => setTemporary({}), [scope, term]);
+  useLayoutEffect(() => setTemporary({}), [scope, term, laneFilter]);
   useLayoutEffect(() => {
     setRevealed(path);
   }, [active, pathKey]);
@@ -388,11 +369,24 @@ function LanesList({ activeThreadId, onNavigate }: PluginThreadListProps) {
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState<string | null>(null);
   const term = search?.trim() ?? "";
-  const { lanes, options, scope, total } = useMemo(
+  const [laneFilter, setLaneFilter] = useState<LaneId | "">("");
+  const sidebar = useMemo(
     () => buildSidebar(threads, now, marks, groups, filter, term),
     [threads, now, marks, groups, filter, term],
   );
-  const folds = useFolds(lanes, activeThreadId, scope, term);
+  const { scope, chief, decisions } = sidebar;
+  const pins = sidebar.lanes.find(row => row.lane.id === "pinned");
+  const lanes = sidebar.lanes.filter(row => row !== pins && (!laneFilter || row.lane.id === laneFilter));
+  const folds = useFolds(pins ? [pins, ...lanes] : lanes, activeThreadId, scope, term, laneFilter);
+  const clear = () => {
+    setFilter("");
+    setSearch(null);
+    setLaneFilter("");
+  };
+  function renderLane(row: LaneRows) {
+    return <Lane key={row.lane.id} row={row} folds={folds} activeThreadId={activeThreadId}
+      now={now} onNavigate={onNavigate} marks={marks} actions={actions} />;
+  }
   const foldLabel = folds.expand ? "Expand all" : "Collapse all";
   // Forget a deleted or newly empty group instead of silently reapplying it later.
   useEffect(() => { if (filter !== scope) setFilter(scope); }, [filter, scope]);
@@ -403,50 +397,37 @@ function LanesList({ activeThreadId, onNavigate }: PluginThreadListProps) {
   return (
     <div className="tl-root">
       <style>{styles}</style>
-      <div className="tl-toolbar">
-        <div className="tl-top">
-          <strong>Threads</strong>
-          <button type="button" title="Search threads" aria-label="Search threads" aria-expanded={search !== null}
-            onClick={() => setSearch(search === null ? "" : null)}>
-            <Icon name="Search" className="tl-icon" aria-hidden />
-          </button>
-          <button type="button" title={foldLabel} aria-label={foldLabel} disabled={!total} onClick={folds.toggleAll}>
-            <LaneIcon name={folds.expand ? "ChevronsUpDown" : "ChevronsDownUp"} />
-          </button>
-        </div>
-        {search !== null && (
-          <input autoFocus className="tl-search" type="search" value={search}
-            placeholder="Find a thread or workstream" aria-label="Find a thread or workstream"
-            onChange={(e) => setSearch(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
-                setSearch(null);
-              }
-            }} />
-        )}
-        {options.length > 0 && (
-          <label className="tl-scope" data-filtered={!!scope}>
-            <Icon name="Layers" className="tl-icon" aria-hidden />
-            <span className="tl-title">{options.find(([key]) => key === scope)?.[1] ?? "All workstreams"}</span>
-            <span className="tl-count">{total}</span>
-            <Icon name="ChevronDown" className="tl-icon" aria-hidden />
-            <select aria-label="Filter by workstream" value={scope} onChange={(e) => setFilter(e.currentTarget.value)}>
-              <option value="">All workstreams</option>
-              {options.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-            </select>
-          </label>
-        )}
-      </div>
-      {lanes.map((row) => (
-        <Lane key={row.lane.id} row={row} folds={folds} activeThreadId={activeThreadId}
-          now={now} onNavigate={onNavigate} marks={marks} actions={actions} />
-      ))}
-      {!total && <div className="tl-empty">
-        {scope || term ? <>No matching threads. <button type="button" onClick={() => {
-          setFilter(""); setSearch(null);
-        }}>Show all threads</button></> : "No threads"}
+      {chief && (
+        <Chief key={chief.id} thread={chief} active={activeThreadId === chief.id} now={now}
+          decisions={decisions} onNavigate={onNavigate} menu={markMenu(chief, marks, actions)}
+          onDecision={() => { clear(); onNavigate(); }} />
+      )}
+      {pins && renderLane(pins)}
+      <Overview sidebar={sidebar} laneFilter={laneFilter} setLaneFilter={setLaneFilter}
+        setFilter={setFilter} term={term} clear={clear}>
+        <button type="button" title="Search threads" aria-label="Search threads" aria-expanded={search !== null}
+          onClick={() => setSearch(search === null ? "" : null)}>
+          <Icon name="Search" className="tl-icon" aria-hidden />
+        </button>
+        <button type="button" title={foldLabel} aria-label={foldLabel} disabled={!pins && !lanes.length} onClick={folds.toggleAll}>
+          <LaneIcon name={folds.expand ? "ChevronsUpDown" : "ChevronsDownUp"} />
+        </button>
+      </Overview>
+      {search !== null && (
+        <input autoFocus className="tl-search" type="search" value={search}
+          placeholder="Find a thread or workstream" aria-label="Find a thread or workstream"
+          onChange={(e) => setSearch(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setSearch(null);
+            }
+          }} />
+      )}
+      {lanes.map(renderLane)}
+      {!pins && !lanes.length && <div className="tl-empty">
+        {scope || term || laneFilter ? <>No matching threads. <button type="button" onClick={clear}>Show all threads</button></> : "No threads"}
       </div>}
       {actions.change && <UndoNotice actions={actions}
         title={threads.find((t) => t.id === actions.change?.id)?.displayTitle} />}

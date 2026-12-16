@@ -1,34 +1,29 @@
+import { overviewStyles } from "./overview-styles.ts";
 export const styles = `
 .tl-root { min-width: 0; padding: 4px 7px 12px; color: var(--foreground); font-size: 13px; }
 .tl-root button { background: none; border: 0; cursor: pointer; color: inherit; font: inherit; border-radius: 7px; }
 .tl-root button:hover { background: var(--sidebar-accent, var(--accent)); }
-.tl-root button:focus-visible, .tl-scope:focus-within, .tl-search:focus-visible {
+.tl-root button:focus-visible, .tl-picker:focus-within, .tl-root a:focus-visible, .tl-search:focus-visible {
   outline: 2px solid var(--ring, var(--primary)); outline-offset: -2px;
 }
 .tl-root .tl-icon { width: 15px; height: 15px; flex: none; }
-.tl-toolbar { padding: 2px 3px 9px; border-bottom: 1px solid var(--border); }
-.tl-top { display: flex; align-items: center; gap: 2px; padding-left: 5px; }
-.tl-top strong { margin-right: auto; font-size: 15px; font-weight: 600; letter-spacing: -.025em; }
-.tl-top button { display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted-foreground); }
+.tl-overview { padding: 3px 5px 9px; border-bottom: 1px solid var(--border); }
+.tl-top { display: flex; align-items: center; gap: 2px; margin: 0 -4px; }
+.tl-top button { display: grid; place-items: center; width: 29px; height: 32px; color: var(--muted-foreground); }
 .tl-top button:disabled { opacity: .45; cursor: default; }
-.tl-search, .tl-scope {
-  display: flex; align-items: center; gap: 7px; position: relative; box-sizing: border-box;
-  width: 100%; min-width: 0; margin-top: 6px; min-height: 32px; border: 1px solid var(--border);
+.tl-root .tl-search {
+  box-sizing: border-box; width: 100%; margin: 6px 0; min-height: 32px; border: 1px solid var(--border);
   padding: 4px 9px; border-radius: 8px; background: color-mix(in srgb, var(--sidebar) 32%, transparent);
   color: inherit; font-size: 12.5px;
 }
-.tl-scope select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
-.tl-scope .tl-icon { color: var(--muted-foreground); }
-.tl-scope[data-filtered="true"] .tl-icon:first-child { color: var(--primary); }
-.tl-scope[data-filtered="true"] { border-color: color-mix(in srgb, var(--primary) 44%, transparent); }
 .tl-lane { padding: 4px 0; --tl-tone: var(--muted-foreground); }
 .tl-lane + .tl-lane { border-top: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent); }
-.tl-lane[data-lane="working"] { --tl-tone: var(--dusk-working, var(--warning-text, var(--foreground))); }
-.tl-lane[data-lane="attention"] { --tl-tone: var(--dusk-unread, var(--destructive-text, var(--foreground))); }
-.tl-lane[data-lane="unread"] { --tl-tone: light-dark(#1d59b0, #87b6ff); }
-.tl-lane[data-lane="recent"] { --tl-tone: var(--dusk-recent, var(--timeline-accent, var(--foreground))); }
-.tl-lane[data-lane="today"] { --tl-tone: var(--dusk-today, var(--file-accent, var(--foreground))); }
-.tl-lane[data-lane="done"] { --tl-tone: var(--success-foreground, var(--foreground)); }
+.tl-root [data-lane="working"] { --tl-tone: var(--dusk-working, var(--warning-text, light-dark(#965c00, #ffc124))); }
+.tl-root [data-lane="attention"] { --tl-tone: var(--dusk-unread, var(--destructive-text, light-dark(#b6402c, #ff9b85))); }
+.tl-root [data-lane="unread"] { --tl-tone: light-dark(#1d59b0, #87b6ff); }
+.tl-root [data-lane="recent"] { --tl-tone: var(--dusk-recent, var(--timeline-accent, light-dark(#6750ab, #c2a2ff))); }
+.tl-root [data-lane="today"] { --tl-tone: var(--dusk-today, var(--file-accent, light-dark(#12766f, #74d8cf))); }
+.tl-root [data-lane="done"] { --tl-tone: var(--success-foreground, light-dark(#1f7352, #6fdeab)); }
 .tl-root .tl-head {
   display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 6px 2px 4px;
   min-height: 32px; text-align: left; font-size: 13.5px; font-weight: 600; color: var(--tl-tone);
@@ -143,7 +138,7 @@ export const styles = `
   }
 }
 @media (pointer:coarse) {
-  .tl-row, .tl-root .tl-head, .tl-top button, .tl-scope, .tl-search { min-height: 40px; }
+  .tl-row, .tl-root .tl-head, .tl-top button, .tl-picker, .tl-search { min-height: 40px; }
   .tl-stream .tl-head { min-height: 34px; }
   .tl-top button { width: 40px; }
   .tl-check { width: 40px; }
@@ -168,4 +163,4 @@ export const styles = `
 }
 .tl-notice button:hover { text-decoration: underline; }
 .tl-empty { padding: 12px 8px; font-size: 12px; color: var(--muted-foreground); }
-`;
+${overviewStyles}`;

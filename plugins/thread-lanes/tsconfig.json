@@ -21,8 +21,5 @@
     "skipLibCheck": true,
     "allowImportingTsExtensions": true
   },
-  "include": [
-    "server.ts", "lanes.ts", "board-marks.ts", "*.test.ts",
-    "app.tsx"
-  ]
+  "include": ["*.ts", "*.tsx"]
 }

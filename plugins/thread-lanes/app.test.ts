@@ -35,6 +35,7 @@ function sidebar(t: TestContext, options: {
   collapsed?: string[];
   parked?: boolean;
   missingBoard?: boolean;
+  previews?: boolean;
   groups?: () => BoardGroups;
   onSave?: (id: string) => Promise<void>;
 } = {}) {
@@ -56,6 +57,7 @@ function sidebar(t: TestContext, options: {
     activeThreadId: options.active ?? "First", activeProjectId: null, isCompactViewport: false,
     onNavigate: navigate, experimental_scrollElement: document.body,
   }, {
+    settings: { inboxPreviews: options.previews ?? false },
     sidebarThreads: { threads },
     experimental_rpcContract: focusBoardContract,
     rpc: options.missingBoard ? undefined : {
@@ -330,4 +332,103 @@ test("moving the parent to Done leaves a collapsible heading, Undo rejoins the t
   await today.findByRole("link", { name: "Parent" });
   assert.equal(today.queryByText("From Parent"), null);
   assert.equal(today.getAllByRole("link").length, 3);
+});
+
+test("status filters combine with workstreams, keep Chief global and clear without changing saved folds", async t => {
+  const { slot, writes } = sidebar(t, {
+    threads: [
+      { ...thread("Chief of Staff", 1), isPinned: true },
+      { ...thread("Other pin", 1), isPinned: true },
+      { ...thread("Working", 0), status: "active" },
+      { ...thread("Second", 0), hasPendingInteraction: true },
+      thread("First", 3),
+    ], groups, collapsed: ["working"],
+  });
+  const chief = within(slot.getByRole("region", { name: "Pinned Chief of Staff" }));
+  const button = (name: string) => slot.getByRole("button", { name });
+  await slot.findByRole("combobox");
+  assert.equal(chief.getByRole("link").getAttribute("href"), "/threads/Chief of Staff");
+  assert.ok(slot.getByRole("region", { name: "Pinned" }));
+  assert.ok(button("3 threads"));
+  assert.equal(slot.container.querySelectorAll(".tl-stats button").length, 8);
+  assert.equal(slot.queryByRole("link", { name: "Working" }), null);
+  fireEvent.click(button("Working · 1"));
+  assert.ok(button("1 of 3 threads"));
+  assert.ok(slot.getByRole("link", { name: "Working" }));
+  fireEvent.click(slot.getByRole("button", { name: "Ink", pressed: false }));
+  assert.ok(button("0 of 3 threads"));
+  assert.equal(button("Working · 0").getAttribute("aria-pressed"), "true");
+  assert.ok(button("Show all threads"));
+  fireEvent.click(button("Working · 0"));
+  assert.ok(button("1 of 3 threads"));
+  fireEvent.click(slot.getByRole("button", { name: "Paper", pressed: false }));
+  assert.ok(button("2 of 3 threads"));
+  assert.ok(button("Needs you · 0").matches(":disabled"));
+  fireEvent.click(button("Decisions waiting · 1"));
+  assert.equal(chief.getByRole("link", { name: /Ink Second/ }).getAttribute("href"), "/threads/Second");
+  fireEvent.keyDown(chief.getByText("Second"), { key: "Escape" });
+  assert.equal(chief.queryByText("Second"), null);
+  fireEvent.click(button("Clear filters"));
+  assert.equal(slot.queryByRole("link", { name: "Working" }), null);
+  fireEvent.click(button("3 threads"));
+  assert.equal(slot.container.querySelectorAll(".tl-mini .tl-flag").length, 3);
+  assert.equal(slot.container.querySelector(".tl-stats"), null);
+  assert.equal(writes().length, 0);
+});
+
+test("active shortcuts expand, omit older work and keep an older selection from the picker visible", async t => {
+  const { slot } = sidebar(t, {
+    threads: ["A", "B", "C", "D"].map((id, i) => thread(id, i === 3 ? 48 : i)),
+    groups: () => ({
+      groups: { a: { name: "Alpha" }, b: { name: "Beta" }, c: { name: "Gamma" }, d: { name: "Delta" } },
+      memberships: { A: "a", B: "b", C: "c", D: "d" },
+    }),
+  });
+  const picker = await slot.findByRole("combobox");
+  fireEvent.click(slot.getByRole("button", { name: "Show all active workstreams" }));
+  assert.ok(slot.getByRole("button", { name: "Gamma", pressed: false }));
+  assert.equal(slot.queryByRole("button", { name: "Delta", pressed: false }), null);
+  fireEvent.change(picker, { target: { value: "group:d" } });
+  assert.ok(slot.getByRole("button", { name: "Delta", pressed: true }));
+  assert.ok(slot.getByRole("button", { name: "Earlier · 1" }));
+});
+
+test("inbox previews switch in place, store only a local Slack timestamp and leave threads alone", async t => {
+  Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  t.after(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const at = Date.now() - 30000;
+  const slack = { source: "Lee · DM", title: "Ping", preview: "", at, url: "https://example.slack.com/archives/D1/p1234567890123456" };
+  const email = { source: "Jo", title: "Draft", preview: "<b>plain text</b>", at, url: "https://mail.google.com/mail/u/0/#inbox/123" };
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({
+    at, slack: [slack], gmail: { count: 103, items: [email] },
+  }));
+  const { slot, navigate, writes } = sidebar(t, { previews: true, threads: [
+    { ...thread("Chief of Staff", 0), isPinned: true }, thread("First", 0),
+  ] });
+  const chief = within(slot.getByRole("region", { name: "Pinned Chief of Staff" }));
+  fireEvent.click(await chief.findByRole("button", { name: /1\s*Slack/ }));
+  fireEvent.click(chief.getByText("Ping"));
+  assert.equal(chief.getByRole("link", { name: /Open in Slack/ }).getAttribute("href"), slack.url);
+  fireEvent.click(chief.getByText("Mark seen here"));
+  assert.ok(chief.getByRole("button", { name: /0\s*Slack/ }));
+  assert.equal(localStorage.getItem("thread-lanes:slack-seen:Chief of Staff"), String(at));
+  fireEvent.click(chief.getByRole("button", { name: /99\+\s*Gmail/ }));
+  assert.equal(chief.queryByText("Ping"), null);
+  fireEvent.click(chief.getByText("Draft"));
+  assert.ok(chief.getByText(email.preview));
+  assert.equal(chief.getByRole("link", { name: /Open in Gmail/ }).getAttribute("href"), email.url);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(navigate.mock.callCount(), 0);
+  assert.equal(writes().length, 0);
+  assert.ok(slot.getByRole("button", { name: "1 thread" }));
+});
+
+test("inboxes are off by default even when Chief is visible", async t => {
+  Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  t.after(() => { Reflect.deleteProperty(document, "visibilityState"); });
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(null));
+  const { slot } = sidebar(t, { threads: [{ ...thread("Chief of Staff", 0), isPinned: true }] });
+  await slot.findByRole("link", { name: "Chief of Staff" });
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(slot.container.querySelector(".tl-inbox"), null);
 });
